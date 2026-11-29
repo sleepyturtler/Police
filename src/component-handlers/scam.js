@@ -3,7 +3,7 @@ const { MessageFlags } = require('discord.js');
 const { OWNER_ID } = require('../constants');
 const { addGlobalScamHash, addScamHash, clearGlobalScamHashCache, getGlobalScamHashes, getScamHashes, pendingNearMatches, removeGlobalScamHash, removeScamHash, scamHashCache } = require('../scam/store');
 const { buildGlobalHashesEmbed, buildScamListEmbed, customIdMatches } = require('../ui/embeds');
-const { hasCommandPermission } = require('../helpers');
+const { hasCommandPermission, logChange } = require('../helpers');
 const { findMatch } = require('../scam/match');
 
 function matches(interaction) {
@@ -18,6 +18,7 @@ async function handle(interaction) {
         if (interaction.user.id !== OWNER_ID) return interaction.reply({ content: '❌ Restricted to the bot owner.', flags: [MessageFlags.Ephemeral] });
         await interaction.deferUpdate();
         await removeGlobalScamHash(parseInt(interaction.values[0]));
+        if (interaction.guild) logChange(interaction.guild, interaction.guild.id, interaction.user, 'Global scam images', `Global scam image ${interaction.values[0]} removed.`);
         const { embeds, components } = await buildGlobalHashesEmbed();
         return interaction.editReply({ embeds, components });
     }
@@ -28,6 +29,7 @@ async function handle(interaction) {
         if (customId.startsWith('scamlist_remove_')) {
             const guildId = customId.slice(16);
             await removeScamHash(guildId, parseInt(value));
+            logChange(interaction.guild, guildId, interaction.user, 'Scam images', `Scam image ${value} removed.`);
             const { embeds, components } = await buildScamListEmbed(guildId);
             return interaction.editReply({ embeds, components });
         }
@@ -55,12 +57,14 @@ async function handle(interaction) {
                     const same = findMatch(pending.sig, await getGlobalScamHashes(), { threshold: 1, legacyMax: 1 });
                     if (same) return interaction.editReply(`❌ Already registered as **${same.entry.label}** (ID: \`${same.entry.id}\`).`);
                     const entry = await addGlobalScamHash(pending.sig, label, interaction.user.tag);
+                    logChange(interaction.guild, interaction.guild.id, interaction.user, 'Global scam images', `Near match added to the global scam list: ${label} (ID ${entry.id}).`);
                     await interaction.editReply(`✅ Added to **global** scam list as "${label}" (ID: \`${entry.id}\`). This image will now be auto-removed in **all servers**.`);
                 } else {
                     const guildId = interaction.guild.id;
                     const same = findMatch(pending.sig, await getScamHashes(guildId), { threshold: 1, legacyMax: 1 });
                     if (same) return interaction.editReply(`❌ Already registered as **${same.entry.label}** (ID: \`${same.entry.id}\`).`);
                     const entry = await addScamHash(guildId, pending.sig, label, interaction.user.tag);
+                    logChange(interaction.guild, guildId, interaction.user, 'Scam images', `Near match added to this server's scam list: ${label} (ID ${entry.id}).`);
                     await interaction.editReply(`✅ Added to this server's scam list as "${label}" (ID: \`${entry.id}\`).`);
                 }
                 pendingNearMatches.delete(pendingId);

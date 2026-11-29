@@ -1,7 +1,12 @@
 // /spam and /crosspost.
 const { MessageFlags } = require('discord.js');
 const { getConfig, saveConfig } = require('../db');
-const { formatDuration, parseDuration } = require('../helpers');
+const { formatDuration, logChange, parseDuration } = require('../helpers');
+
+// A short list of what a /spam or /crosspost config call changed, for the mod log.
+function changedOptions(interaction) {
+    return interaction.options.data[0]?.options?.map(o => `${o.name}: ${o.value}`).join(', ') || 'no options';
+}
 const { CROSSPOST_DEFAULT_IMAGE_THRESHOLD, CROSSPOST_MAX_IMAGE_THRESHOLD, MAX_TIMEOUT_MS } = require('../constants');
 
 async function runSpam(ctx) {
@@ -20,7 +25,7 @@ async function runSpam(ctx) {
             if (toStr.toLowerCase() === 'none') { cfg.spamProt.timeoutMs = null; cfg.spamProt.timeoutDisplay = 'None'; }
             else { const dur = parseDuration(toStr); if (!dur || dur.isForever) return reply('❌ Invalid timeout.'); if (dur.totalMs > MAX_TIMEOUT_MS) return reply('❌ Timeouts cannot exceed 28 days.'); cfg.spamProt.timeoutMs = dur.totalMs; cfg.spamProt.timeoutDisplay = formatDuration(dur.days, dur.hours, dur.minutes, dur.seconds); }
         }
-        saveConfig(guildId, cfg);
+        saveConfig(guildId, cfg); logChange(interaction.guild, guildId, interaction.user, 'Spam protection', changedOptions(interaction));
         await reply({ embeds: [spamEmbed(cfg.spamProt)], flags: [MessageFlags.Ephemeral] });
     } else {
         const cfg = await getConfig(guildId);
@@ -46,7 +51,7 @@ async function runCrosspost(ctx) {
             if (toStr.toLowerCase() === 'none') { cfg.crossPostProt.timeoutMs = null; cfg.crossPostProt.timeoutDisplay = 'None'; }
             else { const dur = parseDuration(toStr); if (!dur || dur.isForever) return reply('❌ Invalid timeout.'); if (dur.totalMs > MAX_TIMEOUT_MS) return reply('❌ Timeouts cannot exceed 28 days.'); cfg.crossPostProt.timeoutMs = dur.totalMs; cfg.crossPostProt.timeoutDisplay = formatDuration(dur.days, dur.hours, dur.minutes, dur.seconds); }
         }
-        saveConfig(guildId, cfg);
+        saveConfig(guildId, cfg); logChange(interaction.guild, guildId, interaction.user, 'Cross-channel protection', changedOptions(interaction));
         await reply({ embeds: [cpEmbed(cfg.crossPostProt)], flags: [MessageFlags.Ephemeral] });
     } else {
         const cfg = await getConfig(guildId);

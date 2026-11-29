@@ -1,7 +1,7 @@
 // Note removal menu and the userinfo refresh button.
 const { EmbedBuilder, MessageFlags } = require('discord.js');
 const { buildNoteViewEmbed, customIdMatches, refreshBtn } = require('../ui/embeds');
-const { hasCommandPermission } = require('../helpers');
+const { hasCommandPermission, logChange } = require('../helpers');
 const { activeWarnings, deleteNote, getAllHistory, getConfig, getNotes } = require('../db');
 const { levelCounts } = require('../paths');
 
@@ -20,6 +20,7 @@ async function handle(interaction) {
         if (customId.startsWith('noteview_remove_')) {
             const parts = customId.slice(16).split('_'), guildId = parts[0], userId = parts[1];
             await deleteNote(guildId, userId, parseInt(value));
+            logChange(interaction.guild, guildId, interaction.user, 'Notes', `Removed note ${value} from <@${userId}>.`);
             const user = await interaction.client.users.fetch(userId).catch(() => null);
             if (!user) return interaction.editReply({ content: '❌ Could not fetch user.', embeds: [], components: [] });
             const { embeds, components } = await buildNoteViewEmbed(guildId, user);

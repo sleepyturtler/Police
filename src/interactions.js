@@ -3,7 +3,8 @@ const { EmbedBuilder, MessageFlags } = require('discord.js');
 const { client } = require('./client');
 const { handleComponents } = require('./component-handlers');
 const { hasCommandPermission } = require('./helpers');
-const { pathLabel, pathList } = require('./paths');
+const { getPath, levelChoices, pathLabel, pathList } = require('./paths');
+const { reasonChoices } = require('./reasons');
 const { wrapInteraction } = require('./ui/v2');
 const { getConfig } = require('./db');
 const { runHelp, runInvite } = require('./commands/general');
@@ -16,13 +17,20 @@ const { runCrosspost, runSpam } = require('./commands/protection');
 const { runSting } = require('./commands/sting');
 const { runMessages } = require('./commands/messages');
 
-// Suggests warning paths for the `path` option of /warning give, /config warnings and /escalation. Discord wants an answer within 3 seconds.
+// Suggests warning paths (the `path` option of /warning give, /config warnings and /escalation), level names and numbers
+// (the `level` option of /warning give) and the server's premade reasons (every `reason` option). Discord wants an answer
+// within 3 seconds. Levels and reasons are only suggested to people allowed to use the moderation commands.
 async function handleAutocomplete(interaction) {
   try {
     const focused = interaction.options.getFocused(true);
-    if (focused.name !== 'path' || !interaction.guild) return await interaction.respond([]);
+    if (!interaction.guild || !['path', 'level', 'reason'].includes(focused.name)) return await interaction.respond([]);
     const cfg = await getConfig(interaction.guild.id), q = String(focused.value).toLowerCase();
-    await interaction.respond(pathList(cfg).filter(p => p.name.toLowerCase().includes(q) || p.id.includes(q)).slice(0, 25).map(p => ({ name: pathLabel(p).slice(0, 100), value: p.id })));
+    if (focused.name === 'path') return await interaction.respond(pathList(cfg).filter(p => p.name.toLowerCase().includes(q) || p.id.includes(q)).slice(0, 25).map(p => ({ name: pathLabel(p).slice(0, 100), value: p.id })));
+    if (!await hasCommandPermission(interaction, interaction.guild.id)) return await interaction.respond([]);
+    if (focused.name === 'reason') return await interaction.respond(reasonChoices(cfg, focused.value));
+    // level: the path option may already be filled in; otherwise the first path, as the command itself would use
+    let pathId = null; try { pathId = interaction.options.getString('path'); } catch {}
+    await interaction.respond(levelChoices(getPath(cfg, pathId ?? undefined), focused.value));
   } catch { await interaction.respond([]).catch(() => {}); }
 }
 

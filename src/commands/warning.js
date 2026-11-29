@@ -3,22 +3,24 @@ const { ActionRowBuilder, MessageFlags, StringSelectMenuBuilder } = require('dis
 const { activeWarnings, getConfig, getHistory } = require('../db');
 const { pendingUnwarns } = require('../warnings');
 const { formatDuration } = require('../helpers');
-const { defaultPathId, getPaths, getPath, multiPath, warningPathId } = require('../paths');
+const { defaultPathId, getPaths, getPath, levelLabel, multiPath, resolveLevel, warnLabel, warningPathId } = require('../paths');
 const { issueWarning, startFlow } = require('../warnflow');
 const { buildWarnlistEmbed, refreshBtn, warnlistRow } = require('../ui/embeds');
 
-// /warning give user:           guided flow (path, offense, details, confirmation)
-// /warning give user level:     one step, on the chosen path (or the first one), as before
+// /warning give user:           guided flow (path, level, reason, confirmation)
+// /warning give user level:     one step, on the chosen path (or the first one). The level is a number or a level name.
 async function runWarningGive(ctx) {
     const { interaction, guildId, reply } = ctx;
-    const user = interaction.options.getUser('user'), level = interaction.options.getInteger('level'), pathOpt = interaction.options.getString('path'), reasonOpt = interaction.options.getString('reason');
+    const user = interaction.options.getUser('user'), levelOpt = interaction.options.getString('level'), pathOpt = interaction.options.getString('path'), reasonOpt = interaction.options.getString('reason');
     // getMember comes with the command itself; the member cache is capped per server, so cache.get alone can miss real members.
     const member = interaction.options.getMember('user') ?? await interaction.guild.members.fetch(user.id).catch(() => null);
     if (!member) return reply(`❌ ${user} is not in this server.`);
     const cfg = await getConfig(guildId);
     if (pathOpt && !getPaths(cfg)[pathOpt]) return reply('❌ Unknown path. Pick one from the list that appears as you type.');
-    if (level === null) return startFlow(ctx, { user, member, pathId: pathOpt, reason: reasonOpt });
-    if (level < 1 || level > 100) return reply('❌ Level must be between 1 and 100.');
+    if (levelOpt === null) return startFlow(ctx, { user, member, pathId: pathOpt, reason: reasonOpt });
+    const chosenPath = getPath(cfg, pathOpt ?? undefined), found = resolveLevel(chosenPath, levelOpt);
+    if (found.error) return reply(`❌ ${found.error}${multiPath(cfg) ? ` (on ${chosenPath.name})` : ''} Pick one from the list that appears as you type.`);
+    const level = found.level;
     const reason = (reasonOpt || 'No reason provided').slice(0, 1000).replace(/[\x00-\x1F\x7F]/g, '');
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
     try {
@@ -40,8 +42,8 @@ async function runWarningRemove(ctx) {
         let expires;
         if (w.isForever) expires = 'Permanent';
         else { const s = Math.max(0, Math.floor((w.expiresAt - Date.now()) / 1000)), d = Math.floor(s/86400), h = Math.floor((s%86400)/3600), m = Math.floor((s%3600)/60), sec = s%60; expires = `Expires in ${[d&&`${d}d`,h&&`${h}h`,m&&`${m}m`,(!d&&!h)&&`${sec}s`].filter(Boolean).join(' ')||'<1m'}`; }
-        embed.addFields({ name: `Level ${w.level} — ${w.roleName}${whichPath(w)}`, value: `${expires}${w.offense ? `\nOffense: ${w.offense}` : ''}\nReason: ${(w.reason||'No reason').slice(0,100)}` });
-        return { label: `Level ${w.level} — ${w.roleName}${whichPath(w)}`.slice(0, 100), description: `${expires} · ${(w.reason||'No reason').slice(0,50)}`, value: key };
+        embed.addFields({ name: `${warnLabel(w)} - ${w.roleName}${whichPath(w)}`, value: `${expires}${w.offense ? `\nOffense: ${w.offense}` : ''}\nReason: ${(w.reason||'No reason').slice(0,100)}` });
+        return { label: `${warnLabel(w)} - ${w.roleName}${whichPath(w)}`.slice(0, 100), description: `${expires} · ${(w.reason||'No reason').slice(0,50)}`, value: key };
     });
     const pendingId = interaction.id;
     pendingUnwarns.set(pendingId, { targetUserId: user.id, targetUserTag: user.tag, guildId, modId: interaction.user.id });
@@ -55,7 +57,7 @@ async function runMyWarnings(ctx) {
     if (!userWarnings.length) return reply('You have no active warnings!');
     const cfg = await getConfig(guildId), embed = E('#FFA500','Your Active Warnings').setDescription(`You have ${userWarnings.length} active warning${userWarnings.length>1?'s':''}`).setFooter({ text: 'Warnings are automatically removed when they expire' });
     for (const w of userWarnings) {
-        const pth = getPath(cfg, warningPathId(w, cfg)), lc = pth.levels?.[w.level], name = `Level ${w.level} — ${lc?.roleName || w.roleName || 'Unknown Role'}${multiPath(cfg) ? ` (${pth.name})` : ''}`;
+        const pth = getPath(cfg, warningPathId(w, cfg)), lc = pth.levels?.[w.level], name = `${w.levelName ? warnLabel(w) : levelLabel(pth, w.level)} - ${lc?.roleName || w.roleName || 'Unknown Role'}${multiPath(cfg) ? ` (${pth.name})` : ''}`;
         if (w.isForever) embed.addFields({ name, value: ' **Duration:** Forever\n **Status:** Permanent' });
         else { const t = w.expiresAt - Date.now(); embed.addFields({ name, value: t <= 0 ? 'Expired (will be removed shortly)' : (() => { const s = Math.floor(t/1000); return `**Time Left:** ${formatDuration(Math.floor(s/86400),Math.floor((s%86400)/3600),Math.floor((s%3600)/60),s%60)}\n**Expires:** <t:${Math.floor(w.expiresAt/1000)}:F>`; })() }); }
     }
@@ -85,7 +87,7 @@ async function runWarningHistory(ctx) {
         else if (e.type === 'spam_remove') embed.addFields({ name: `Spam Messages Removed — ${dateStr}`, value: `by ${e.issuedBy}\n${e.reason}` });
         else if (e.type === 'sting_remove') embed.addFields({ name: `Sting Operation${e.stingLevel ? ` (${e.stingLevel})` : ''} - ${dateStr}`, value: `by ${e.issuedBy}\n${e.reason}` });
         else if (e.type === 'crosspost_remove') embed.addFields({ name: `Cross-Channel Spam Removed — ${dateStr}`, value: `by ${e.issuedBy}\n${e.reason}` });
-        else { const s = e.endReason==='expired'?'Expired':e.endReason==='manual'?'Removed':'Active'; embed.addFields({ name: `Level ${e.level} — ${e.roleName}${e.pathName ? ` (${e.pathName})` : ''} — ${dateStr}`, value: `${s} • by ${e.issuedBy}${e.offense ? `\nOffense: ${e.offense}` : ''}\n${e.reason}` }); }
+        else { const s = e.endReason==='expired'?'Expired':e.endReason==='manual'?'Removed':'Active'; embed.addFields({ name: `${warnLabel(e)} - ${e.roleName}${e.pathName ? ` (${e.pathName})` : ''} - ${dateStr}`, value: `${s} • by ${e.issuedBy}${e.offense ? `\nOffense: ${e.offense}` : ''}\n${e.reason}` }); }
     }
     await interaction.editReply({ embeds: [embed] });
 }

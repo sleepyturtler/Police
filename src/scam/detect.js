@@ -7,6 +7,7 @@ const { getGlobalScamHashes, getScamHashes, getScamProtConfig, pendingNearMatche
 const { generateCropSignatures, getImageDimensions, getImageInfo } = require('./hashing');
 const { findMatch } = require('./match');
 const { addHistory, getConfig, saveActiveTimeout } = require('../db');
+const { logMod } = require('../helpers');
 
 // ── Scam detection ─────────────────────────────────────────────────────────
 client.on('messageCreate', async message => {
@@ -52,14 +53,14 @@ client.on('messageCreate', async message => {
             }
         }
         const E2 = (c, t) => new EmbedBuilder().setColor(c).setTitle(t).setTimestamp();
-        const logCh = cfg2.logChannelId && message.guild.channels.cache.get(cfg2.logChannelId);
         const wasDeleted = shouldDelete && canDelete;
         const detectedEmbed = E2('#ff0000','Scam Image Detected').setDescription(wasDeleted ? `${message.author}'s message was removed — it matched a known scam image.` : `${message.author}'s message in ${message.channel} matched a known scam image but **was not deleted** (missing permissions or delete disabled).`).addFields({ name: 'Matched', value: match.label, inline: true }, ...(timedOut ? [{ name: 'Consequence', value: `Timed out for ${timeoutDisplay}`, inline: true }] : []));
         if (wasDeleted) message.channel.send({ embeds: [detectedEmbed] }).catch(() => {});
-        else if (logCh) logCh.send({ embeds: [detectedEmbed] }).catch(() => {});
+        else logMod(message.guild, guildId, detectedEmbed);
         if (cfg2.warnDm !== false) message.author.send({ embeds: [E2('#ff0000','Your message was removed').setDescription(`A message you sent in **${message.guild.name}** was detected as a known scam image and removed.`).addFields({ name: 'Matched Pattern', value: match.label, inline: true }, ...(timedOut ? [{ name: 'Consequence', value: `You have been timed out for ${timeoutDisplay}`, inline: true }] : [])).setFooter({ text: 'If you believe this is a mistake, contact a moderator' })] }).catch(() => {});
-        if (logCh) {
-            await logCh.send({ embeds: [E2('#ff0000',`Scam Image Auto-Removed${isGlobal ? ' (Global)' : ''}`).addFields({ name: 'User', value: `${message.author} (${message.author.tag})`, inline: true }, { name: 'Channel', value: `${message.channel}`, inline: true }, { name: 'Matched', value: `${match.label}${isGlobal ? ' *(global)*' : ''}`, inline: true }, ...(timedOut ? [{ name: 'Timeout', value: timeoutDisplay, inline: true }] : []), { name: 'Message Deleted', value: wasDeleted ? 'Yes' : shouldDelete ? 'No (missing ManageMessages)' : 'No', inline: true }, { name: 'Match Distance', value: matchDistance === 0 ? 'Exact' : `${matchDistance} bit${matchDistance !== 1 ? 's' : ''} different`, inline: true }, { name: 'Match Type', value: matchedVia === 'full image' ? 'Full image' : 'Cropped region', inline: true }, { name: 'Verification', value: found.legacy ? 'Old-format hash only (re-add this image with /scam add to upgrade it)' : `pHash ${found.phashDistance} bit${found.phashDistance !== 1 ? 's' : ''}, shape correlation ${Math.round(found.correlation * 100)}%`, inline: false })] }).catch(() => {});
+        {
+            // Through logMod like every other entry, so a failing log channel is reported and can never stop the history entry below.
+            await logMod(message.guild, guildId, E2('#ff0000',`Scam Image Auto-Removed${isGlobal ? ' (Global)' : ''}`).addFields({ name: 'User', value: `${message.author} (${message.author.tag})`, inline: true }, { name: 'Channel', value: `${message.channel}`, inline: true }, { name: 'Matched', value: `${match.label}${isGlobal ? ' *(global)*' : ''}`, inline: true }, ...(timedOut ? [{ name: 'Timeout', value: timeoutDisplay, inline: true }] : []), { name: 'Message Deleted', value: wasDeleted ? 'Yes' : shouldDelete ? 'No (missing ManageMessages)' : 'No', inline: true }, { name: 'Match Distance', value: matchDistance === 0 ? 'Exact' : `${matchDistance} bit${matchDistance !== 1 ? 's' : ''} different`, inline: true }, { name: 'Match Type', value: matchedVia === 'full image' ? 'Full image' : 'Cropped region', inline: true }, { name: 'Verification', value: found.legacy ? 'Old-format hash only (re-add this image with /scam add to upgrade it)' : `pHash ${found.phashDistance} bit${found.phashDistance !== 1 ? 's' : ''}, shape correlation ${Math.round(found.correlation * 100)}%`, inline: false }));
             if (matchDistance > 0 || matchedVia === 'cropped region') {
                 const incomingDim = await getImageDimensions(buffer);
                 const incomingRatio = incomingDim ? (incomingDim.width / incomingDim.height).toFixed(3) : 'unknown';
@@ -79,7 +80,7 @@ client.on('messageCreate', async message => {
                     new ButtonBuilder().setCustomId(`nearmatch_addserver_${pendingId}`).setLabel('Add to Server Scams').setStyle(ButtonStyle.Primary),
                     new ButtonBuilder().setCustomId(`nearmatch_addglobal_${pendingId}`).setLabel('Add to Global Scams').setStyle(ButtonStyle.Danger)
                 );
-                await logCh.send({ embeds: [reviewEmbed], components: [row] }).catch(() => {});
+                await logMod(message.guild, guildId, reviewEmbed, { components: [row] });
             }
         }
         addHistory(guildId, message.author.id, { guildId, userId: message.author.id, userTag: message.author.tag, type: 'scam_remove', reason: `Scam: ${match.label}`, issuedBy: client.user.tag, issuedAt: Date.now() });

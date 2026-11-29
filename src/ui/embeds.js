@@ -1,7 +1,7 @@
 // Embed and component builders for list, config and note views.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder } = require('discord.js');
 const { activeTimeouts, activeWarnings, configCache, getNotes } = require('../db');
-const { getPath, multiPath, warningPathId } = require('../paths');
+const { getPath, multiPath, warnLabel, warningPathId } = require('../paths');
 const { getGlobalScamHashes, getScamHashes, getScamProtConfig } = require('../scam/store');
 const { client } = require('../client');
 const { SCAM_GLOBAL_THRESHOLD } = require('../constants');
@@ -27,7 +27,7 @@ function buildWarnlistEmbed(guildId, page) {
     if (!userIds.length) { embed.setDescription('No active warnings in this server.'); if (toField) embed.addFields(toField); return { embed, totalPages: total, page }; }
     for (const uid of userIds.slice(page * 10, (page + 1) * 10)) {
         const w0 = byUser[uid][0];
-        embed.addFields({ name: w0.userTag || `<@${uid}>`, value: byUser[uid].map(w => `• Level ${w.level}${multi ? ` (${getPath(cfg, warningPathId(w, cfg)).name})` : ''} — ${w.isForever ? 'Permanent' : `expires <t:${Math.floor(w.expiresAt / 1000)}:R>`}`).join('\n') });
+        embed.addFields({ name: w0.userTag || `<@${uid}>`, value: byUser[uid].map(w => `• ${warnLabel(w)}${multi ? ` (${getPath(cfg, warningPathId(w, cfg)).name})` : ''} - ${w.isForever ? 'Permanent' : `expires <t:${Math.floor(w.expiresAt / 1000)}:R>`}`).join('\n') });
     }
     if (page === 0 && toField) embed.addFields(toField);
     return { embed, totalPages: total, page };

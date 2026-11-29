@@ -3,27 +3,36 @@ const { EmbedBuilder } = require('discord.js');
 const { activeWarnings, addHistory, deleteWarning, getConfig, saveActiveTimeout, saveWarning } = require('./db');
 const { client } = require('./client');
 const { logMod } = require('./helpers');
-const { getPath, multiPath, pathLabel, warningPathId } = require('./paths');
+const { getPath, levelLabel, multiPath, pathLabel, warnLabel, warningPathId } = require('./paths');
 
 // ── Warning timers ─────────────────────────────────────────────────────────
 const warningTimers = new Map(), pendingUnwarns = new Map(), banTimers = new Map();
 
 async function handleWarningExpiry(key, guildId, userId, roleId, channelId) {
-    const w = activeWarnings.get(key);
+    const w = activeWarnings.get(key); let outcome = 'gone';
     try {
         const guild = client.guilds.cache.get(guildId); if (!guild) return;
         const member = await guild.members.fetch(userId).catch(() => null), role = guild.roles.cache.get(roleId);
         if (member && role && member.roles.cache.has(roleId)) {
-            await member.roles.remove(role);
+            await member.roles.remove(role); outcome = 'removed';
             member.user.send({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('Warning Expired').setDescription(`Your warning in **${guild.name}** has expired and the role has been removed.`).addFields({ name: 'Warning Level', value: `${w?.level ?? 'Unknown'}`, inline: true }, { name: 'Role Removed', value: role.name, inline: true }).setFooter({ text: 'You no longer carry this warning role' }).setTimestamp()] }).catch(() => {});
             const ch = guild.channels.cache.get(channelId);
             if (ch) ch.send({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('Warning Expired').setDescription(`<@${userId}>'s warning has expired and the role has been removed.`).setTimestamp()] });
         }
     } catch (e) {
+        outcome = 'failed';
         console.error(`Failed to remove role: ${e}`);
         try { const ch = client.guilds.cache.get(guildId)?.channels.cache.get(channelId); if (ch) ch.send({ embeds: [new EmbedBuilder().setColor('#ff0000').setTitle('Warning Removal Failed').setDescription(`Could not remove role from <@${userId}>. Check bot permissions.`).setTimestamp()] }); } catch {}
     }
-    if (w) addHistory(guildId, userId, { ...w, endedAt: Date.now(), endReason: 'expired' });
+    if (w) {
+        addHistory(guildId, userId, { ...w, endedAt: Date.now(), endReason: 'expired' });
+        try {
+        const guild = client.guilds.cache.get(guildId), cfg = await getConfig(guildId), pth = getPath(cfg, warningPathId(w, cfg));
+        if (guild) logMod(guild, guildId, new EmbedBuilder().setColor('#00ff00').setTitle(outcome === 'failed' ? 'Warning Expired, Role Removal Failed' : 'Warning Expired').setTimestamp()
+            .addFields({ name: 'User', value: `<@${userId}> (${w.userTag ?? userId})`, inline: true }, { name: 'Level', value: warnLabel(w), inline: true }, ...(multiPath(cfg) ? [{ name: 'Path', value: pathLabel(pth), inline: true }] : []),
+                { name: 'Role', value: outcome === 'removed' ? 'Removed' : outcome === 'failed' ? 'Could not be removed. Check my permissions and role order.' : 'Nothing to remove (the member left or no longer has it)' }));
+        } catch (e) { console.error('warning expiry log failed:', e.message); }
+    }
     warningTimers.delete(key); deleteWarning(key);
 }
 
@@ -63,15 +72,15 @@ function scheduleBanExpiry(guildId, userId, userTag, expiresAt, reason) {
     schedule(t);
 }
 
-// opts: { pathId, offense }. pathId picks the ladder (the first path if omitted); offense is the label shown to the user and kept in history.
+// opts: { pathId }. pathId picks the ladder (the first path if omitted). The level's name is saved with the warning so history keeps it.
 async function applyWarning(guild, member, user, guildId, level, reason, channelId, issuedByTag, opts = {}) {
     const cfg = await getConfig(guildId), path = getPath(cfg, opts.pathId), lc = path.levels[level], role = guild.roles.cache.get(lc?.roleId);
     if (!lc || !role) return { error: `Level ${level} config or role not found${multiPath(cfg) ? ` on ${path.name}` : ''}.` };
     if (role.position >= guild.members.me.roles.highest.position) return { error: `Role hierarchy: my role must be above ${role.name}.` };
     await member.roles.add(role);
-    const extra = [...(opts.offense ? [{ name: 'Offense', value: opts.offense.slice(0, 200), inline: true }] : []), ...(multiPath(cfg) ? [{ name: 'Path', value: pathLabel(path), inline: true }] : [])];
-    if (cfg.warnDm !== false) user.send({ embeds: [new EmbedBuilder().setColor('#ff0000').setTitle('⚠️ You Received a Warning').setDescription(`You have been warned in **${guild.name}**.`).addFields({ name: 'Warning Level', value: `${level}`, inline: true }, { name: 'Duration', value: lc.durationDisplay || 'Unknown', inline: true }, ...extra, { name: 'Reason', value: reason }).setFooter({ text: `Use /mywarnings in ${guild.name} to check when this warning expires` }).setTimestamp()] }).catch(() => {});
-    const base = { guildId, userId: user.id, userTag: user.tag, roleId: role.id, roleName: role.name, level, reason, issuedBy: issuedByTag, issuedAt: Date.now(), pathId: path.id, pathName: path.name, ...(opts.offense ? { offense: opts.offense } : {}) };
+    const extra = multiPath(cfg) ? [{ name: 'Path', value: pathLabel(path), inline: true }] : [];
+    if (cfg.warnDm !== false) user.send({ embeds: [new EmbedBuilder().setColor('#ff0000').setTitle('⚠️ You Received a Warning').setDescription(`You have been warned in **${guild.name}**.`).addFields({ name: 'Warning Level', value: levelLabel(path, level), inline: true }, { name: 'Duration', value: lc.durationDisplay || 'Unknown', inline: true }, ...extra, { name: 'Reason', value: reason }).setFooter({ text: `Use /mywarnings in ${guild.name} to check when this warning expires` }).setTimestamp()] }).catch(() => {});
+    const base = { guildId, userId: user.id, userTag: user.tag, roleId: role.id, roleName: role.name, level, reason, issuedBy: issuedByTag, issuedAt: Date.now(), pathId: path.id, pathName: path.name, ...(lc.name ? { levelName: lc.name } : {}) };
     const key = `${guildId}-${user.id}-${level}-${Date.now()}`;
     if (!lc.isForever) { const expiresAt = Date.now() + lc.durationMs; saveWarning(key, { ...base, expiresAt, channelId, isForever: false }); scheduleWarningRemoval(key, guildId, user.id, role.id, expiresAt, channelId); }
     else saveWarning(key, { ...base, expiresAt: null, channelId, isForever: true });

@@ -1,11 +1,68 @@
 // Permission checks, mod-log posting, durations, bulk delete and the @everyone ping check.
-const { PermissionFlagsBits } = require('discord.js');
+const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const { DELETE_CONCURRENCY, DELETE_OLD_MAX } = require('./constants');
 const { getConfig } = require('./db');
 
-// ── Helpers ────────────────────────────────────────────────────────────────
-// Every mod-log entry is red, whatever color the embed was built with.
-async function logMod(guild, guildId, embed) { embed.setColor('#ff0000'); const cfg = await getConfig(guildId); const ch = cfg.logChannelId && guild.channels.cache.get(cfg.logChannelId); if (ch) ch.send({ embeds: [embed] }).catch(() => {}); }
+// ── Mod log ────────────────────────────────────────────────────────────────
+// Every entry is red, whatever color the embed was built with. Posting never throws, and every way it can fail is written
+// to the console (once per server and reason every 10 minutes, so a broken channel does not flood the logs): a log that
+// silently skips entries is worse than none. A failed send is retried once when the cause looks temporary.
+const LOG_WARN_EVERY_MS = 10 * 60 * 1000, LOG_RETRY_MS = 1500, logWarned = new Map();
+function logWarn(guildId, key, text) {
+    const id = `${guildId}:${key}`, last = logWarned.get(id) ?? 0;
+    if (Date.now() - last < LOG_WARN_EVERY_MS) return;
+    if (logWarned.size > 500) logWarned.clear();
+    logWarned.set(id, Date.now()); console.error(`modlog: ${text} (server ${guildId})`);
+}
+const CODE_TEXT = { 10003: 'the channel no longer exists', 50001: 'I cannot see the channel (Missing Access)', 50013: 'I lack permission to post there (Missing Permissions)', 50035: 'Discord rejected the message as invalid', 40005: 'the message was too large' };
+const errorText = e => CODE_TEXT[e?.code] ?? e?.message ?? 'unknown error';
+const transient = e => e?.code === undefined || e?.status >= 500 || e?.code === 'ECONNRESET' || e?.code === 'ETIMEDOUT' || e?.name === 'AbortError';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Sends one message to the mod-log channel. Resolves { message } when it was posted, { skipped: text } when there is
+// nothing to post to (no channel set), or { error: text } when posting failed.
+async function deliverLog(guild, guildId, payload) {
+    const cfg = await getConfig(guildId);
+    if (!cfg.logChannelId) return { skipped: 'No mod-log channel is set.' };
+    let ch = guild.channels.cache.get(cfg.logChannelId);
+    if (!ch) {
+        // The cache can be empty for a moment after a reconnect, so ask Discord before giving up.
+        let err = null; ch = await guild.channels.fetch(cfg.logChannelId).catch(e => { err = e; return null; });
+        if (!ch) { const text = `the mod-log channel was not found: ${errorText(err)}`; logWarn(guildId, 'channel', text); return { error: text }; }
+    }
+    if (typeof ch.send !== 'function') { const text = 'the mod-log channel is not a text channel'; logWarn(guildId, 'type', text); return { error: text }; }
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try { return { message: await ch.send(payload) }; }
+        catch (e) { lastError = e; if (!transient(e)) break; await sleep(LOG_RETRY_MS); }
+    }
+    const text = `could not post to the mod-log channel: ${errorText(lastError)}`; logWarn(guildId, `send:${lastError?.code ?? 'x'}`, text);
+    return { error: text };
+}
+
+// Posts one entry. Returns the sent message, or null when nothing was sent. `extra` can carry components.
+async function logMod(guild, guildId, embed, extra = {}) {
+    try { embed.setColor('#ff0000'); return (await deliverLog(guild, guildId, { embeds: [embed], ...extra })).message ?? null; }
+    catch (e) { console.error('modlog: unexpected failure:', e?.message ?? e); return null; }
+}
+
+// One entry for a staff change to the bot's settings (a warning level, a reason, the sting channel, a protection setting).
+function logChange(guild, guildId, moderator, area, change) {
+    return logMod(guild, guildId, new EmbedBuilder().setColor('#ff0000').setTitle('Config Changed').setTimestamp()
+        .addFields({ name: 'Area', value: String(area).slice(0, 100), inline: true }, { name: 'Moderator', value: `${moderator}`, inline: true }, { name: 'Change', value: String(change).slice(0, 1000) }));
+}
+
+// Why the mod-log channel would not work right now (empty when it looks fine). Shown in /config settings.
+function logChannelProblems(guild, cfg) {
+    if (!cfg.logChannelId) return [];
+    const ch = guild.channels.cache.get(cfg.logChannelId), out = [];
+    if (!ch) return ['The mod-log channel no longer exists or I cannot see it. Pick it again.'];
+    const me = guild.members.me; if (!me) return out;
+    const perms = me.permissionsIn(ch);
+    if (!perms.has(PermissionFlagsBits.ViewChannel)) out.push('I cannot see the mod-log channel.');
+    else if (!perms.has(PermissionFlagsBits.SendMessages)) out.push('I cannot send messages in the mod-log channel.');
+    return out;
+}
 
 async function hasCommandPermission(interaction, guildId) { if (interaction.member.permissions.has(PermissionFlagsBits.Administrator)) return true; const cfg = await getConfig(guildId); return cfg.accessRoleId ? interaction.member.roles.cache.has(cfg.accessRoleId) : false; }
 
@@ -147,4 +204,4 @@ function purgeNotes(out, command = null) {
     return notes;
 }
 
-module.exports = { bulkDeleteInRange, formatDuration, hasCommandPermission, logMod, mentionEveryoneWarningField, parseDuration, purgeChannels, purgeNotes };
+module.exports = { bulkDeleteInRange, deliverLog, formatDuration, hasCommandPermission, logChange, logChannelProblems, logMod, mentionEveryoneWarningField, parseDuration, purgeChannels, purgeNotes };

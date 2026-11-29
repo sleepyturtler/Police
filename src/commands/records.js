@@ -1,6 +1,7 @@
 // /userinfo and /note.
 const { EmbedBuilder, MessageFlags } = require('discord.js');
 const { activeWarnings, addNote, getAllHistory, getConfig, getNotes } = require('../db');
+const { logChange } = require('../helpers');
 const { levelCounts } = require('../paths');
 const { buildNoteListEmbed, buildNoteViewEmbed, refreshBtn } = require('../ui/embeds');
 
@@ -27,7 +28,8 @@ async function runNote(ctx) {
     if (sub === 'add') {
         const text = interaction.options.getString('text').slice(0,1000).replace(/[\x00-\x1F\x7F]/g,'');
         const note = { id: Date.now(), text, addedBy: interaction.user.tag, addedAt: Date.now() };
-        addNote(guildId, user.id, note); await reply(`✅ Note added to ${user} (ID: \`${note.id}\`).`);
+        addNote(guildId, user.id, note); logChange(interaction.guild, guildId, interaction.user, 'Notes', `Added a private note to ${user} (ID ${note.id}). The text is not shown here.`);
+        await reply(`✅ Note added to ${user} (ID: \`${note.id}\`).`);
     } else if (sub === 'list') {
         await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
         const embed = await buildNoteListEmbed(guildId, user);

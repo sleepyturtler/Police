@@ -6,6 +6,7 @@ const { activeTimeouts, activeWarnings, configCache, deleteActiveTimeout, getCon
 const { banTimers, pendingUnwarns, scheduleBanExpiry, scheduleWarningRemoval, warningTimers } = require('./warnings');
 const { getGlobalScamHashes, rowToEntry, scamHashCache } = require('./scam/store');
 const { SUPPORT_SERVER_URL } = require('./constants');
+const { logMod } = require('./helpers');
 const { keepAlive } = require('./web/server');
 const { spamTracker } = require('./spam/spam');
 const { crossPostTracker } = require('./spam/crosspost');
@@ -77,7 +78,9 @@ client.on('guildCreate', async guild => {
 client.on('guildMemberAdd', async member => {
     const userWarnings = [...activeWarnings.entries()].filter(([, w]) => w.guildId === member.guild.id && w.userId === member.id);
     if (!userWarnings.length) return;
-    for (const [, w] of userWarnings) { const role = member.guild.roles.cache.get(w.roleId); if (role) await member.roles.add(role).catch(() => {}); }
+    const given = [];
+    for (const [, w] of userWarnings) { const role = member.guild.roles.cache.get(w.roleId); if (role && await member.roles.add(role).then(() => true).catch(() => false)) given.push(role.name); }
+    logMod(member.guild, member.guild.id, new EmbedBuilder().setColor('#ff0000').setTitle('Warning Reinstated').setTimestamp().addFields({ name: 'User', value: `${member} (${member.user.tag})`, inline: true }, { name: 'Roles reapplied', value: given.length ? given.join(', ').slice(0, 1000) : 'None could be applied. Check my permissions and role order.' }, { name: 'Why', value: 'They rejoined while they had active warnings.' }));
     member.send({ embeds: [new EmbedBuilder().setColor('#ff0000').setTitle('⚠️ Warning Reinstated').setDescription(`Your active warning(s) in **${member.guild.name}** have been reapplied because you rejoined.`).addFields({ name: 'Active Warnings', value: userWarnings.map(([, w]) => `Level ${w.level} — ${w.isForever ? 'Permanent' : `expires <t:${Math.floor(w.expiresAt / 1000)}:R>`}`).join('\n') }).setTimestamp()] }).catch(() => {});
 });
 

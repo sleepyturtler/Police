@@ -2,7 +2,7 @@
 // Every page shares one layout: a header with the logo and the invite button, the content, and a footer with the links.
 const { BANNER_SIZE, hasBanner } = require('./assets');
 
-const LEGAL_LAST_UPDATED = 'November 26, 2026';
+const LEGAL_LAST_UPDATED = 'November 28, 2026';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -50,7 +50,7 @@ footer a{color:var(--muted)}
 // baseUrl (no trailing slash) is only used so the link preview image has an absolute address.
 function layout(ctx, { title, description, body }) {
     const base = ctx.baseUrl ? esc(ctx.baseUrl) : '';
-    const desc = esc(description || 'Police is a Discord moderation bot: warnings that carry roles, separate paths for Discord and in-game offenses, timeouts, bans, notes and automatic scam, spam and cross-channel protection.');
+    const desc = esc(description || 'Police is a Discord moderation bot: warnings that carry roles, separate warning paths, timeouts, bans, notes and automatic scam, spam and cross-channel protection.');
     const invite = ctx.inviteUrl ? `<a class="btn" href="${esc(ctx.inviteUrl)}">Add to server</a>` : '';
     const topgg = ctx.topggUrl ? ` &nbsp;&middot;&nbsp; <a href="${esc(ctx.topggUrl)}">top.gg</a>` : '';
     const preview = base && hasBanner ? `<meta property="og:image" content="${base}/banner.jpg"><meta name="twitter:card" content="summary_large_image">` : '';
@@ -88,7 +88,7 @@ function buildLanding(ctx) {
         body: `
 <section class="hero">
 ${art}
-<p class="lead">Police is a Discord moderation bot. Warnings carry roles and expire on their own, Discord and in-game offenses get their own paths, and scam images, spam and copy-pasted messages are caught automatically.</p>
+<p class="lead">Police is a Discord moderation bot. Warnings carry roles and expire on their own, separate warning paths keep different kinds of rule-breaking apart, and scam images, spam and copy-pasted messages are caught automatically.</p>
 ${addButton}
 <div class="links">${topgg}<a href="${esc(ctx.githubUrl)}">Source on GitHub</a><a href="${esc(ctx.supportUrl)}">Support server</a></div>
 ${status}
@@ -97,8 +97,8 @@ ${status}
 <h2>What it does</h2>
 <div class="grid">
 <div class="card"><h3>Warnings with roles</h3><p>Each warning level gives a role for a set time, then removes it on its own. If someone leaves and rejoins, their active warning roles come back.</p></div>
-<div class="card"><h3>Warning paths</h3><p>Keep separate ladders, such as one for Discord offenses and one for in-game offenses, each with its own levels, escalation and list of offenses.</p></div>
-<div class="card"><h3>Guided warnings</h3><p>Moderators pick the path and the offense, add details and confirm. The confirmation shows exactly what escalation the warning will trigger.</p></div>
+<div class="card"><h3>Warning paths</h3><p>Keep separate ladders, for example one for Discord and one for an in-game community, each with its own named levels and escalation.</p></div>
+<div class="card"><h3>Guided warnings</h3><p>Moderators pick the path, the level and a reason (premade or their own) and confirm. The confirmation shows exactly what escalation the warning will trigger.</p></div>
 <div class="card"><h3>Escalation</h3><p>Repeated warnings move a member up a level by themselves, optionally with a timeout, up to a cap you choose.</p></div>
 <div class="card"><h3>Timeouts, kicks and bans</h3><p>Including timed bans that lift themselves, and optional cleanup of a banned user's recent messages.</p></div>
 <div class="card"><h3>Notes and history</h3><p>Private moderator notes, and a record of every warning, timeout, kick and ban for each member.</p></div>
@@ -184,8 +184,8 @@ function buildPrivacy(ctx) {
 
 <h2>Data we store</h2>
 <ul>
-<li><b>Server configuration:</b> the server (guild) ID, the IDs of the channels and roles you set up (mod-log channel, moderator role, warning roles, the Sting Operation channel), your warning paths with their levels, escalation rules and offense lists, and your spam, cross-channel, scam protection and Sting Operation settings.</li>
-<li><b>Moderation records:</b> when a warning, timeout, kick, ban, unban, Sting Operation hit or automatic removal happens, we store the affected user's Discord ID and username at that time, the moderator's username (or the Bot, for automatic actions), the reason text, the warning path and offense where one was chosen, the time, and the duration where there is one.</li>
+<li><b>Server configuration:</b> the server (guild) ID, the IDs of the channels and roles you set up (mod-log channel, moderator role, warning roles, the Sting Operation channel), your warning paths with their level names, roles and durations, escalation rules, the premade reasons you save, and your spam, cross-channel, scam protection and Sting Operation settings.</li>
+<li><b>Moderation records:</b> when a warning, timeout, kick, ban, unban, Sting Operation hit or automatic removal happens, we store the affected user's Discord ID and username at that time, the moderator's username (or the Bot, for automatic actions), the reason text, the warning path and level name where one was chosen, the time, and the duration where there is one.</li>
 <li><b>Active warnings and timeouts:</b> the same details, kept so the Bot can remove warning roles and track timeouts when they expire.</li>
 <li><b>Moderator notes:</b> the note text a moderator writes about a user, with the author's username and the time.</li>
 <li><b>Scam image fingerprints:</b> for each registered scam image, a short perceptual hash (a fingerprint, not the image), a very small greyscale thumbnail (32 by 32 pixels, used to confirm matches and far too small to show the original), the image's dimensions, a label, and who added it. We do not keep the images themselves.</li>
