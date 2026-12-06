@@ -47,7 +47,7 @@ const allowed = u => u.startsWith('/') || u.startsWith('#') || u.startsWith('mai
   ok('escape() handles the five dangerous characters and null', P.esc(`<>&"'`) === '&lt;&gt;&amp;&quot;&#39;' && P.esc(null) === '' && P.esc(undefined) === '');
 
   console.log('what the legal pages promise');
-  ok('the date is current and shown on both', /Last updated: November 28, 2026/.test(pages.terms) && /Last updated: November 28, 2026/.test(pages.privacy));
+  ok('the date is current and shown on both', /Last updated: December 1, 2026/.test(pages.terms) && /Last updated: December 1, 2026/.test(pages.privacy));
   ok('privacy: deletion on removal, scam thumbnail disclosure, sting, paths, no image storage', /we delete all data stored for that server/.test(pages.privacy) && /32 by 32 pixels/.test(pages.privacy) && /Sting Operation/.test(pages.privacy) && /warning path and level name/.test(pages.privacy) && /We do not keep the images themselves/.test(pages.privacy));
   ok('privacy: the DM sentence matches what the setting really controls', /Messages about timeouts, kicks and bans are always attempted/.test(pages.privacy) && /spam, cross-channel, scam and Sting Operation/.test(pages.privacy));
   ok('privacy: the log character limits match the code (200 and 300)', /up to 200 characters/.test(pages.privacy) && /up to 300 characters/.test(pages.privacy));

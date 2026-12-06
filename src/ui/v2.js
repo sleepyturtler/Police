@@ -36,6 +36,9 @@ function accentFor(e) {
     const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
     return r >= 190 && g <= 90 && b <= 90 ? RED : BLUE;
 }
+// An image or thumbnail is a web address, or `attachment://name` for a file uploaded with the same message (the owner copies of
+// matched scam images). Dropping the second kind would leave the uploaded file unreferenced, so it would not be shown.
+const MEDIA_URL = /^(https?|attachment):\/\//;
 const V2_TYPES = new Set([9, 10, 11, 12, 13, 14, 17]); // section, text, thumbnail, gallery, file, separator, container
 
 // Discord's limits for a V2 message: 40 components in total (nested ones and each row's buttons count), and 4000
@@ -50,17 +53,20 @@ const sep = () => new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSp
 function typeOf(c) { try { return (typeof c?.toJSON === 'function' ? c.toJSON() : c)?.type; } catch { return undefined; } }
 const isV2Part = c => V2_TYPES.has(typeOf(c));
 
-function box(color, blocks) {
+function box(color, blocks, thumb = null) {
     const c = new ContainerBuilder();
     if (color !== null && color !== undefined) c.setAccentColor(typeof color === 'string' ? toInt(color) : color);
     blocks.filter(Boolean).forEach((b, i) => {
         if (i) c.addSeparatorComponents(sep());
-        c.addTextDisplayComponents(text(b));
+        // The first block can carry a small picture on its right (the bot's avatar on the welcome message).
+        if (i === 0 && thumb && MEDIA_URL.test(thumb)) c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(b)).setThumbnailAccessory(new ThumbnailBuilder().setURL(thumb)));
+        else c.addTextDisplayComponents(text(b));
     });
     return c;
 }
-
-const view = (color, blocks, rows = []) => ({ components: [box(color, blocks), ...rows] });
+// Builds a screen directly as Components V2: one container of text blocks plus the rows under it. Nothing here goes through
+// the embed conversion, so command mentions and every other piece of markup in the blocks reach Discord exactly as written.
+const view = (color, blocks, rows = [], { thumb = null } = {}) => ({ components: [box(color, blocks, thumb), ...rows] });
 
 // ── Embed conversion ───────────────────────────────────────────────────────
 
@@ -114,10 +120,10 @@ function embedToContainer(embed, { maxComponents = MAX_COMPONENTS, maxChars = TE
     const c = new ContainerBuilder().setAccentColor(accentFor(e));
     all.forEach((b, i) => {
         if (i) c.addSeparatorComponents(sep());
-        if (i === 0 && thumb && /^https?:\/\//.test(thumb) && b !== foot) c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(b)).setThumbnailAccessory(new ThumbnailBuilder().setURL(thumb)));
+        if (i === 0 && thumb && MEDIA_URL.test(thumb) && b !== foot) c.addSectionComponents(new SectionBuilder().addTextDisplayComponents(text(b)).setThumbnailAccessory(new ThumbnailBuilder().setURL(thumb)));
         else c.addTextDisplayComponents(text(b));
     });
-    if (image && /^https?:\/\//.test(image)) { c.addSeparatorComponents(sep()); c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(image))); }
+    if (image && MEDIA_URL.test(image)) { c.addSeparatorComponents(sep()); c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(image))); }
     return c;
 }
 

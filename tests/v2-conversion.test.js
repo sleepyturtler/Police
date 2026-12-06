@@ -52,8 +52,8 @@ const resolves = p => { const body = MessagePayload.create({ client: { options: 
   ok('discord.js accepts the image payload', !!resolves(qi) && totals(qi).comps <= 40);
 
   console.log('the bot\'s real embeds');
-  const { helpPages, helpOverviewEmbed } = require(S + 'ui/help'); const pages = Object.entries(helpPages ?? {});
-  for (const [name, emb] of pages) { const q = V.toV2Payload({ embeds: [emb], components: [row('a', 'b', 'c', 'd'), row('e', 'f', 'g', 'h')] }), t = totals(q); ok(`help page ${name}: ${t.comps} components, ${t.chars} chars`, t.comps <= 40 && t.chars <= 4000 && !!resolves(q)); }
+  const { HELP_KEYS, helpScreen, helpOverviewScreen } = require(S + 'ui/help'); const Mn = require(S + 'mentions'); Mn.setCommands([{ name: 'warning', id: '111111111111111111' }, { name: 'kick', id: '222222222222222222' }, { name: 'config', id: '333333333333333333' }]);
+  for (const name of [...HELP_KEYS, 'overview']) { const q = V.toV2Payload(name === 'overview' ? helpOverviewScreen() : helpScreen(name)), t = totals(q); ok(`help page ${name} (built natively): ${t.comps} components, ${t.chars} chars`, t.comps <= 40 && t.chars <= 4000 && !!resolves(q) && !q.embeds); }
   const { warningEmbed } = require(S + 'honeypot/config'); const sw = V.toV2Payload({ embeds: [warningEmbed({ level: 'softban' })] });
   ok('the sting warning embed converts', /RESTRICTED AREA/.test(json(sw.components[0]).components[0].content));
 

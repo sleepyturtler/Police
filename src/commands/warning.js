@@ -2,7 +2,7 @@
 const { ActionRowBuilder, MessageFlags, StringSelectMenuBuilder } = require('discord.js');
 const { activeWarnings, getConfig, getHistory } = require('../db');
 const { pendingUnwarns } = require('../warnings');
-const { formatDuration } = require('../helpers');
+const { formatDuration, memberOf } = require('../helpers');
 const { defaultPathId, getPaths, getPath, levelLabel, multiPath, resolveLevel, warnLabel, warningPathId } = require('../paths');
 const { issueWarning, startFlow } = require('../warnflow');
 const { buildWarnlistEmbed, refreshBtn, warnlistRow } = require('../ui/embeds');
@@ -32,7 +32,7 @@ async function runWarningGive(ctx) {
 
 async function runWarningRemove(ctx) {
     const { interaction, guildId, E, reply } = ctx;
-    const user = interaction.options.getUser('user'), member = interaction.guild.members.cache.get(user.id);
+    const user = interaction.options.getUser('user'), member = await memberOf(interaction.guild, user.id);
     if (!member) return reply(`❌ ${user} is not in this server.`);
     const userWarnings = [...activeWarnings.entries()].filter(([, w]) => w.guildId === guildId && w.userId === user.id);
     if (!userWarnings.length) return reply(`❌ ${user} has no active warnings.`);

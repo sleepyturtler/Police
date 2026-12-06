@@ -1,7 +1,27 @@
 // Permission checks, mod-log posting, durations, bulk delete and the @everyone ping check.
 const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
+const { reportLogFailure } = require('./announce');
 const { DELETE_CONCURRENCY, DELETE_OLD_MAX } = require('./constants');
 const { getConfig } = require('./db');
+
+// Every ban in the server. Discord returns at most 1000 per request, so this pages through them (capped, so a huge list cannot hold the bot up).
+async function fetchAllBans(guild, maxPages = 10) {
+    const all = [];
+    let after;
+    for (let i = 0; i < maxPages; i++) {
+        const batch = await guild.bans.fetch({ limit: 1000, ...(after ? { after } : {}) });
+        const items = [...batch.values()]; all.push(...items);
+        if (items.length < 1000) break;
+        after = items.reduce((max, b) => (BigInt(b.user.id) > BigInt(max) ? b.user.id : max), items[0].user.id);
+    }
+    return all;
+}
+
+// The member, from the cache or else from Discord (null when they are not in the server). The member cache is capped per server
+// (see client.js), so a real member can be missing from it: looking only in the cache made commands answer "not in this server".
+async function memberOf(guild, userId) {
+    return guild.members.cache.get(userId) ?? await guild.members.fetch(userId).catch(() => null);
+}
 
 // ── Mod log ────────────────────────────────────────────────────────────────
 // Every entry is red, whatever color the embed was built with. Posting never throws, and every way it can fail is written
@@ -21,22 +41,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Sends one message to the mod-log channel. Resolves { message } when it was posted, { skipped: text } when there is
 // nothing to post to (no channel set), or { error: text } when posting failed.
-async function deliverLog(guild, guildId, payload) {
+async function deliverLog(guild, guildId, payload, { report = true } = {}) {
     const cfg = await getConfig(guildId);
     if (!cfg.logChannelId) return { skipped: 'No mod-log channel is set.' };
+    const tell = cause => { if (report) reportLogFailure(guild, cfg.logChannelId, cause); }; // tells the server's staff, at most once a day
     let ch = guild.channels.cache.get(cfg.logChannelId);
     if (!ch) {
         // The cache can be empty for a moment after a reconnect, so ask Discord before giving up.
         let err = null; ch = await guild.channels.fetch(cfg.logChannelId).catch(e => { err = e; return null; });
-        if (!ch) { const text = `the mod-log channel was not found: ${errorText(err)}`; logWarn(guildId, 'channel', text); return { error: text }; }
+        if (!ch) { const text = `the mod-log channel was not found: ${errorText(err)}`; logWarn(guildId, 'channel', text); tell(err?.code ? err : 'missing_channel'); return { error: text }; }
     }
-    if (typeof ch.send !== 'function') { const text = 'the mod-log channel is not a text channel'; logWarn(guildId, 'type', text); return { error: text }; }
+    if (typeof ch.send !== 'function') { const text = 'the mod-log channel is not a text channel'; logWarn(guildId, 'type', text); tell('not_text'); return { error: text }; }
     let lastError = null;
     for (let attempt = 0; attempt < 2; attempt++) {
         try { return { message: await ch.send(payload) }; }
         catch (e) { lastError = e; if (!transient(e)) break; await sleep(LOG_RETRY_MS); }
     }
-    const text = `could not post to the mod-log channel: ${errorText(lastError)}`; logWarn(guildId, `send:${lastError?.code ?? 'x'}`, text);
+    const text = `could not post to the mod-log channel: ${errorText(lastError)}`; logWarn(guildId, `send:${lastError?.code ?? 'x'}`, text); tell(lastError);
     return { error: text };
 }
 
@@ -126,7 +147,9 @@ const isPermissionError = e => e?.code === 50013 || e?.code === 50001;
 const isGone = e => e?.code === 10008; // Unknown Message: already deleted by someone else
 
 async function deleteBatch(channel, batch, st) {
-    try { const res = await channel.bulkDelete(batch, true); st.deleted += res?.size ?? batch.length; return; }
+    // discord.js returns an EMPTY collection when exactly one message is deleted and it is not cached, although the delete worked,
+    // so a sweep that removed one message from each of 20 channels reported 0. For one message a call that did not throw is a delete.
+    try { const res = await channel.bulkDelete(batch, true); st.deleted += batch.length === 1 ? 1 : (res?.size ?? batch.length); return; }
     catch (e) { if (isPermissionError(e)) { st.failed += batch.length; st.error = e.message; throw e; } }
     for (const m of batch) { // the batch was refused as a whole, so go one by one
         try { await m.delete(); st.deleted++; }
@@ -204,4 +227,4 @@ function purgeNotes(out, command = null) {
     return notes;
 }
 
-module.exports = { bulkDeleteInRange, deliverLog, formatDuration, hasCommandPermission, logChange, logChannelProblems, logMod, mentionEveryoneWarningField, parseDuration, purgeChannels, purgeNotes };
+module.exports = { bulkDeleteInRange, deliverLog, fetchAllBans, formatDuration, hasCommandPermission, logChange, logChannelProblems, logMod, memberOf, mentionEveryoneWarningField, parseDuration, purgeChannels, purgeNotes };

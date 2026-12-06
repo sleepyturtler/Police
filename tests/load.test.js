@@ -8,13 +8,13 @@ console.log('command definitions');
 const { commandBuilders } = require(SRC + 'commands/definitions');
 const defs = commandBuilders.map(c => c.toJSON()); // the builders validate names, descriptions and limits as they are built
 const subs = defs.flatMap(d => (d.options || []).filter(o => o.type === 1));
-ok('17 commands', defs.length === 17);
-ok('30 subcommands (/sting is now just setup and view)', subs.length === 30);
+ok('19 commands (/channel and /setup are new)', defs.length === 19);
+ok('33 subcommands (/sting is just setup and view, /channel has clear, lock and unlock)', subs.length === 33);
 ok('the expected commands exist', ['warning', 'config', 'escalation', 'sting', 'scam', 'spam', 'crosspost', 'messages', 'ban', 'timeout', 'kick', 'userinfo', 'note', 'mywarnings', 'help', 'invite', 'globalhashes'].every(n => defs.some(d => d.name === n)));
 ok('command names are unique and lowercase', new Set(defs.map(d => d.name)).size === defs.length && defs.every(d => d.name === d.name.toLowerCase()));
 
 console.log('modules');
-const mods = ['events', 'scam/detect', 'spam/detect', 'honeypot/detect', 'interactions', 'commands/sting', 'commands/scam', 'commands/config', 'commands/warning', 'component-handlers', 'warnflow', 'panels', 'paths', 'reasons', 'sting-panel', 'component-handlers/sting', 'web/server'];
+const mods = ['events', 'scam/detect', 'spam/detect', 'honeypot/detect', 'interactions', 'commands/sting', 'commands/scam', 'commands/config', 'commands/warning', 'component-handlers', 'warnflow', 'panels', 'paths', 'reasons', 'sting-panel', 'announce', 'scam/ocr', 'scam/text', 'scam/review', 'channels', 'welcome', 'commands/channel', 'commands/setup', 'component-handlers/channel', 'component-handlers/welcome', 'component-handlers/sting', 'web/server'];
 for (const m of mods) require(SRC + m);
 ok(`all ${mods.length} main modules load without errors`, true);
 const { client } = require(SRC + 'client');

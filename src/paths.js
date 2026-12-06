@@ -199,6 +199,6 @@ async function setCap(guildId, pathId, cap) {
 }
 
 module.exports = {
-    DEFAULT_PATH_NAME, LEGACY_ID, addPath, addRule, cleanLevelName, defaultPathId, getPath, getPaths, levelChoices, levelCounts, levelLabel, multiPath, pathLabel, pathList,
+    DEFAULT_PATH_NAME, LEGACY_ID, addPath, nameTaken, addRule, cleanLevelName, defaultPathId, getPath, getPaths, levelChoices, levelCounts, levelLabel, multiPath, pathLabel, pathList,
     removeLevel, removePath, removeRule, renameLevel, renamePath, resolveLevel, setCap, setLevel, warnLabel, warnableLevels, warningPathId,
 };

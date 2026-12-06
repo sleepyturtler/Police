@@ -35,7 +35,7 @@ const RED = 0xE74C3C, BLUE = 0x1E40AF;
   }
   const by = t => rows.filter(r => r.title.includes(t));
   const want = { RED: ['Warning Issued', 'Member Banned', 'Member Kicked', 'Member Timed Out', 'You Have Been Timed Out', 'You have been kicked', 'You have been banned', 'You Received a Warning', 'Spam Auto-Removed', 'Spam Detected', 'Cross-Channel Spam Auto-Removed', 'Scam Image Auto-Removed', 'Scam Image Detected', 'Near-Match', 'Messages Deleted', 'Messages Purged', 'Warning Reinstated', 'Warning Removal Failed', 'You have been arrested', 'RESTRICTED AREA'],
-    blue: ['Scam Image Registry', 'Global Scam Image Registry', 'Warning Commands', 'Moderation Commands', 'Config Commands', 'Spam Protection Config', 'Cross-Channel Spam Protection Config', 'Your Active Warnings', 'Remove a Warning', 'Confirm Unwarn', 'Unban a User', 'Warning Expired', 'Police Bot'] };
+    blue: ['Scam Image Registry', 'Global Scam Image Registry', 'Spam Protection Config', 'Cross-Channel Spam Protection Config', 'Your Active Warnings', 'Remove a Warning', 'Confirm Unwarn', 'Unban a User', 'Warning Expired', 'Police Bot'] };
   for (const t of want.RED) { const hits = by(t); ok(`red: ${t} (${hits.map(h => h.file).join(', ')})`, hits.length > 0 && hits.every(h => h.color === 'RED ')); }
   for (const t of want.blue) { const hits = by(t); ok(`blue: ${t}`, hits.length > 0 && hits.every(h => h.color === 'blue')); }
   console.log(`  (${rows.length} titled embeds scanned: ${rows.filter(r => r.color === 'RED ').length} red, ${rows.filter(r => r.color === 'blue').length} dark blue; mod-log entries are forced red on top of this)`);

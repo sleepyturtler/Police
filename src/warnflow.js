@@ -8,6 +8,7 @@ const {
     StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { FLOW_TTL_MS } = require('./constants');
+const { cmd } = require('./mentions');
 const { activeWarnings, getConfig } = require('./db');
 const { hasCommandPermission, logMod } = require('./helpers');
 const { getPath, getPaths, levelLabel, multiPath, pathLabel, pathList, warnableLevels, warningPathId } = require('./paths');
@@ -44,9 +45,9 @@ function describeEscalation(esc, level, user, path = null) {
 // Applies the warning, logs it, runs escalation. Returns { error } or { embed }. Used by the guided flow and the one-step shortcut.
 async function issueWarning({ guild, issuer, channelId, user, member, pathId, level, reason }) {
     const guildId = guild.id, cfg = await getConfig(guildId), path = getPath(cfg, pathId), lc = path.levels[level];
-    if (!lc || lc.isTimeoutLevel) return { error: `Level ${level} is not configured${multiPath(cfg) ? ` on ${path.name}` : ''}. Use /config warnings to add it.` };
+    if (!lc || lc.isTimeoutLevel) return { error: `Level ${level} is not configured${multiPath(cfg) ? ` on ${path.name}` : ''}. Use ${cmd('config warnings')} to add it.` };
     const role = guild.roles.cache.get(lc.roleId), me = guild.members.me;
-    if (!role) return { error: 'The configured role no longer exists. Add this level again in /config warnings.' };
+    if (!role) return { error: `The configured role no longer exists. Add this level again in ${cmd('config warnings')}.` };
     if (role.position >= me.roles.highest.position) return { error: `My role must be above ${role} in the role list.` };
     if (!me.permissions.has(PermissionFlagsBits.ManageRoles)) return { error: 'I need the "Manage Roles" permission.' };
     const result = await applyWarning(guild, member, user, guildId, level, reason, channelId, issuer.tag, { pathId: path.id });
@@ -97,14 +98,14 @@ async function render(flow, note = null) {
         const levels = warnableLevels(path);
         if (!levels.length) {
             flows.delete(flow.id);
-            return { embeds: [emb('No Warning Levels', BLUE).setDescription(`${multi ? `**${path.name}** has` : 'This server has'} no warning levels yet. Open \`/config warnings\` to add one, then run \`/warning give\` again.`)], components: [] };
+            return { embeds: [emb('No Warning Levels', BLUE).setDescription(`${multi ? `**${path.name}** has` : 'This server has'} no warning levels yet. Open ${cmd('config warnings')} to add one, then run ${cmd('warning give')} again.`)], components: [] };
         }
         e.setDescription(lead + 'Which level?').addFields(fields);
         return { embeds: [e], components: [select(flow, 'level', 'Choose a level\u2026', levels.slice(0, 25).map(n => ({ label: trim(levelLabel(path, n), 100), description: trim(`${path.levels[n].roleName || 'role'}, ${path.levels[n].durationDisplay || 'Unknown duration'}`, 100), value: `${n}` }))), cancelRow(flow, ...backBtn)] };
     }
     if (flow.step === 'reason') {
         const reasons = reasonList(cfg), pick = reasons.length ? [select(flow, 'reason', 'Pick a premade reason\u2026', reasons.slice(0, 25).map(r => ({ label: trim(r.text, 100), value: r.id })))] : [];
-        e.setDescription(lead + `**Reason:** ${flow.reason}\n\n${reasons.length ? 'Pick a premade reason, write your own, or continue with this one.' : 'Write your own reason, or continue with this one. Premade reasons can be added in `/config warnings`.'}`).addFields(fields);
+        e.setDescription(lead + `**Reason:** ${flow.reason}\n\n${reasons.length ? 'Pick a premade reason, write your own, or continue with this one.' : `Write your own reason, or continue with this one. Premade reasons can be added in ${cmd('config warnings')}.`}`).addFields(fields);
         return { embeds: [e], components: [...pick, cancelRow(flow, btn(`wf:${flow.id}:details`, 'Write my own', ButtonStyle.Primary), btn(`wf:${flow.id}:continue`, 'Continue', ButtonStyle.Success), ...backBtn)] };
     }
     // confirm
@@ -138,8 +139,8 @@ const reject = (interaction, text) => interaction.reply({ content: text, flags: 
 async function handleFlow(interaction) {
     const [, flowId, action] = interaction.customId.split(':'), flow = flows.get(flowId);
     const gone = () => (interaction.isFromMessage?.() || interaction.isMessageComponent?.()
-        ? interaction.update({ embeds: [emb('Warning Flow Expired').setDescription('This flow timed out or was already finished. Run `/warning give` again.')], components: [] })
-        : reject(interaction, '\u274C This warning flow expired. Run `/warning give` again.'));
+        ? interaction.update({ embeds: [emb('Warning Flow Expired').setDescription(`This flow timed out or was already finished. Run ${cmd('warning give')} again.`)], components: [] })
+        : reject(interaction, `\u274C This warning flow expired. Run ${cmd('warning give')} again.`));
     if (!flow) return gone();
     if (interaction.user.id !== flow.modId) return reject(interaction, '\u274C This is not your warning flow.');
     if (!interaction.guild || interaction.guild.id !== flow.guildId || !await hasCommandPermission(interaction, flow.guildId)) return reject(interaction, '\u274C You no longer have permission to do this.');

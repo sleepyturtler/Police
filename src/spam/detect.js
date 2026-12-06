@@ -11,6 +11,8 @@ const { imagesAlike } = require('../scam/match');
 // ── Spam detection ─────────────────────────────────────────────────────────
 client.on('messageCreate', async message => {
     if (!message.guild || message.author.bot) return;
+    // Administrators (and so the server owner) are exempt from spam and cross-channel detection entirely: nothing is tracked, deleted, logged or sent.
+    if (message.member?.permissions.has(PermissionFlagsBits.Administrator)) return;
     if (await isStingChannel(message.guild.id, message.channel.id)) return; // the sting channel has its own handler
     const imageAtts = [...message.attachments.values()].filter(a => (/\.(png|jpg|jpeg|gif|webp)$/i.test(a.name ?? '') || a.contentType?.startsWith('image/')) && a.size <= MAX_SCAM_IMAGE_BYTES);
     if (!message.content && !imageAtts.length) return;
@@ -31,8 +33,6 @@ client.on('messageCreate', async message => {
     // below because they were never registered) — same-channel spam above won't catch this.
     const cpc = await getCrossPostConfig(guildId);
     if (!cpc.enabled) return;
-    // Administrators are exempt from cross-channel detection entirely: nothing is tracked, deleted, logged or sent.
-    if (message.member?.permissions.has(PermissionFlagsBits.Administrator)) return;
     let imgHash = null, imgSig = null;
     if (cpc.matchImages && imageAtts.length) {
         try { const info = await getImageInfo(imageAtts[0]); imgHash = info.hash; imgSig = info.sig; } catch (e) { console.error('crosspost: hash failed:', e.message); }

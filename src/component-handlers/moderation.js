@@ -1,20 +1,32 @@
 // Unban and unwarn flows, warning list paging and the personal warnings refresh.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder, PermissionFlagsBits, TextInputBuilder, TextInputStyle } = require('discord.js');
-const { formatDuration, hasCommandPermission, logMod } = require('../helpers');
+const { cmd } = require('../mentions');
+const { fetchAllBans, formatDuration, hasCommandPermission, logMod, memberOf } = require('../helpers');
 const { activeWarnings, addHistory, deleteWarning, getConfig } = require('../db');
 const { getPath, multiPath, warnLabel, warningPathId } = require('../paths');
-const { pendingUnwarns, warningTimers } = require('../warnings');
-const { buildWarnlistEmbed, refreshBtn, warnlistRow } = require('../ui/embeds');
+const { cancelBanExpiry, pendingUnwarns, warningTimers } = require('../warnings');
+const { buildUnbanList, buildWarnlistEmbed, refreshBtn, warnlistRow } = require('../ui/embeds');
 
 function matches(interaction) {
     const id = interaction.customId;
     if (interaction.isStringSelectMenu()) return id.startsWith('unban_select_') || id.startsWith('unwarn_select_');
     if (interaction.isModalSubmit()) return id.startsWith('unban_modal_');
-    if (interaction.isButton()) return id.startsWith('wl_') || id.startsWith('mywarnings_refresh_') || id.startsWith('unwarn_confirm_') || id.startsWith('unwarn_cancel_');
+    if (interaction.isButton()) return id.startsWith('unban_page_') || id.startsWith('wl_') || id.startsWith('mywarnings_refresh_') || id.startsWith('unwarn_confirm_') || id.startsWith('unwarn_cancel_');
     return false;
 }
 
 async function handle(interaction) {
+    // Page buttons under the /ban remove dropdowns. The list is fetched again, so it is always current.
+    if (interaction.isButton() && interaction.customId.startsWith('unban_page_')) {
+        if (!interaction.guild || !await hasCommandPermission(interaction, interaction.guild.id)) return interaction.reply({ content: '❌ No permission.', flags: [MessageFlags.Ephemeral] });
+        await interaction.deferUpdate();
+        const list = await fetchAllBans(interaction.guild).catch(() => null);
+        if (!list) return interaction.editReply({ content: `❌ Could not load the ban list. Try ${cmd('ban remove')} again.`, embeds: [], components: [] });
+        if (!list.length) return interaction.editReply({ content: '📋 There are no banned users in this server.', embeds: [], components: [] });
+        const { embeds, components } = buildUnbanList(list, interaction.guild.id, parseInt(interaction.customId.split('_')[2], 10));
+        return interaction.editReply({ embeds, components });
+    }
+
     if (interaction.isStringSelectMenu() && interaction.customId.startsWith('unban_select_')) {
         if (!await hasCommandPermission(interaction, interaction.guild.id)) return interaction.reply({ content: '❌ No permission.', flags: [MessageFlags.Ephemeral] });
         const targetUserId = interaction.values[0];
@@ -33,8 +45,9 @@ async function handle(interaction) {
         await interaction.deferUpdate();
         try {
             const ban = await interaction.guild.bans.fetch(userId).catch(() => null);
-            if (!ban) return interaction.editReply({ content: '❌ That user is no longer banned.', embeds: [], components: [] });
+            if (!ban) { cancelBanExpiry(guildId, userId); return interaction.editReply({ content: '❌ That user is no longer banned.', embeds: [], components: [] }); }
             await interaction.guild.members.unban(userId, reason);
+            cancelBanExpiry(guildId, userId); // otherwise the old timed-ban timer could lift a later ban early
             const user = ban.user;
             addHistory(guildId, userId, { guildId, userId, userTag: user.tag, type: 'unban', reason, issuedBy: interaction.user.tag, issuedAt: Date.now() });
             logMod(interaction.guild, guildId, new EmbedBuilder().setColor('#00ff00').setTitle('Member Unbanned').addFields({ name: 'User', value: `${user} (${user.tag})`, inline: true }, { name: 'Moderator', value: `${interaction.user}`, inline: true }, { name: 'Reason', value: reason }).setTimestamp());
@@ -95,7 +108,7 @@ async function handle(interaction) {
             if (!isConfirm) { pendingUnwarns.delete(pendingId); return interaction.update({ content: 'Unwarn cancelled.', embeds: [], components: [] }); }
             pendingUnwarns.delete(pendingId);
             const { targetUserId, targetUserTag, level, levelText, guildId, roleId, selectedKey } = pending;
-            const member = interaction.guild.members.cache.get(targetUserId), role = interaction.guild.roles.cache.get(roleId);
+            const member = await memberOf(interaction.guild, targetUserId), role = interaction.guild.roles.cache.get(roleId);
             if (!member) return interaction.update({ content: '❌ User is no longer in this server.', embeds: [], components: [] });
             if (!role) return interaction.update({ content: '❌ Role not found.', embeds: [], components: [] });
             await member.roles.remove(role);

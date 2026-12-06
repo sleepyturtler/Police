@@ -11,18 +11,20 @@ const warningTimers = new Map(), pendingUnwarns = new Map(), banTimers = new Map
 async function handleWarningExpiry(key, guildId, userId, roleId, channelId) {
     const w = activeWarnings.get(key); let outcome = 'gone';
     try {
-        const guild = client.guilds.cache.get(guildId); if (!guild) return;
+        const guild = client.guilds.cache.get(guildId);
+        // No longer in that server: there is nothing to remove, but the record must not stay behind (and be retried at every restart).
+        if (!guild) { warningTimers.delete(key); deleteWarning(key); return; }
         const member = await guild.members.fetch(userId).catch(() => null), role = guild.roles.cache.get(roleId);
         if (member && role && member.roles.cache.has(roleId)) {
             await member.roles.remove(role); outcome = 'removed';
             member.user.send({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('Warning Expired').setDescription(`Your warning in **${guild.name}** has expired and the role has been removed.`).addFields({ name: 'Warning Level', value: `${w?.level ?? 'Unknown'}`, inline: true }, { name: 'Role Removed', value: role.name, inline: true }).setFooter({ text: 'You no longer carry this warning role' }).setTimestamp()] }).catch(() => {});
             const ch = guild.channels.cache.get(channelId);
-            if (ch) ch.send({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('Warning Expired').setDescription(`<@${userId}>'s warning has expired and the role has been removed.`).setTimestamp()] });
+            if (ch) ch.send({ embeds: [new EmbedBuilder().setColor('#00ff00').setTitle('Warning Expired').setDescription(`<@${userId}>'s warning has expired and the role has been removed.`).setTimestamp()] }).catch(() => {});
         }
     } catch (e) {
         outcome = 'failed';
         console.error(`Failed to remove role: ${e}`);
-        try { const ch = client.guilds.cache.get(guildId)?.channels.cache.get(channelId); if (ch) ch.send({ embeds: [new EmbedBuilder().setColor('#ff0000').setTitle('Warning Removal Failed').setDescription(`Could not remove role from <@${userId}>. Check bot permissions.`).setTimestamp()] }); } catch {}
+        try { const ch = client.guilds.cache.get(guildId)?.channels.cache.get(channelId); if (ch) ch.send({ embeds: [new EmbedBuilder().setColor('#ff0000').setTitle('Warning Removal Failed').setDescription(`Could not remove role from <@${userId}>. Check bot permissions.`).setTimestamp()] }).catch(() => {}); } catch {}
     }
     if (w) {
         addHistory(guildId, userId, { ...w, endedAt: Date.now(), endReason: 'expired' });
@@ -52,9 +54,18 @@ function scheduleWarningRemoval(key, guildId, userId, roleId, expiresAt, channel
     schedule(t);
 }
 
+// Cancels the pending automatic unban of a member (they were unbanned by hand, or banned again).
+function cancelBanExpiry(guildId, userId) {
+    const key = `${guildId}-${userId}`, timer = banTimers.get(key);
+    if (timer) { clearTimeout(timer); banTimers.delete(key); }
+    return !!timer;
+}
+
 function scheduleBanExpiry(guildId, userId, userTag, expiresAt, reason) {
     const t = expiresAt - Date.now(); if (t <= 0) return;
     const key = `${guildId}-${userId}`;
+    // An older timer for the same member would still fire and lift this newer ban early, so it is replaced, never added to.
+    cancelBanExpiry(guildId, userId);
     const run = async () => {
         banTimers.delete(key);
         try {
@@ -126,4 +137,4 @@ async function checkEscalation(guild, member, user, guildId, level, channelId, i
     return { escalated: true, nextLevel, role: r.role, config: r.config, hitCap: cap != null && nextLevel === cap, timedOut: false, pathId: path.id };
 }
 
-module.exports = { applyWarning, banTimers, checkEscalation, countActive, forecastEscalation, pendingUnwarns, scheduleBanExpiry, scheduleWarningRemoval, warningTimers };
+module.exports = { applyWarning, banTimers, cancelBanExpiry, checkEscalation, countActive, forecastEscalation, pendingUnwarns, scheduleBanExpiry, scheduleWarningRemoval, warningTimers };

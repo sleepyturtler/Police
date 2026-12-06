@@ -9,9 +9,10 @@
 // so a panel keeps working for as long as the message exists, and every click re-checks permissions.
 const {
     ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, EmbedBuilder, MessageFlags, ModalBuilder,
-    RoleSelectMenuBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
+    PermissionFlagsBits, RoleSelectMenuBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { LEVEL_NAME_MAX_LENGTH, MAX_PATHS, MAX_REASONS, MAX_TIMEOUT_MS, REASON_MAX_LENGTH, SUPPORT_SERVER_URL } = require('./constants');
+const { cmd } = require('./mentions');
 const { activeWarnings, getConfig, saveConfig } = require('./db');
 const { deliverLog, formatDuration, hasCommandPermission, logChange, logChannelProblems, parseDuration } = require('./helpers');
 const P = require('./paths');
@@ -70,8 +71,8 @@ async function renderWarnings(guild, pathId, tab = 'lv', opts = {}) {
     let rows = [tabRow, ...pathRow];
 
     if (tab === 'lv' && opts.pickRole) {
-        e.setDescription(`${note}Pick the role this warning level will give. Next you enter the level number and how long it lasts. Entering a number that already exists replaces that level.`);
-        return { embeds: [e], components: [row(new RoleSelectMenuBuilder().setCustomId(cid('cw', g, p, 'lv', 'role')).setPlaceholder('Select the warning role\u2026').setMinValues(1).setMaxValues(1)), row(button(cid('cw', g, p, 'lv', 'view'), 'Cancel', ButtonStyle.Danger))] };
+        e.setDescription(`${note}Pick the role this warning level will give, or press **Create a new role** to make one now. Next you enter the level number, its name and how long it lasts. Entering a number that already exists replaces that level.`);
+        return { embeds: [e], components: [row(new RoleSelectMenuBuilder().setCustomId(cid('cw', g, p, 'lv', 'role')).setPlaceholder('Select the warning role\u2026').setMinValues(1).setMaxValues(1)), row(button(cid('cw', g, p, 'lv', 'newrole'), 'Create a new role', ButtonStyle.Success), button(cid('cw', g, p, 'lv', 'view'), 'Cancel', ButtonStyle.Danger))] };
     }
     if (tab === 'lv' && opts.pickRename) {
         const nums = P.warnableLevels(path);
@@ -90,7 +91,7 @@ async function renderWarnings(guild, pathId, tab = 'lv', opts = {}) {
         if (rules.length) rows.push(row(new StringSelectMenuBuilder().setCustomId(cid('cw', g, p, 'es', 'rm')).setPlaceholder('Remove a rule\u2026').addOptions(rules.slice(0, 25).map(r => ({ ...r, label: trim(r.label, 100) })))));
     } else if (tab === 'rs') {
         const list = R.reasonList(cfg);
-        e.setDescription(`${note}Premade reasons for the whole server (${list.length} of ${MAX_REASONS}). Moderators can pick one in the warning guide, or find them as suggestions in the \`reason\` option of /warning give, /timeout, /kick and /ban. Typing your own text always works too.\n\n${list.length ? listText(list.map((r, i) => `${i + 1}. ${r.text}`)) : 'No reasons yet. Press **Add reasons**.'}`);
+        e.setDescription(`${note}Premade reasons for the whole server (${list.length} of ${MAX_REASONS}). Moderators can pick one in the warning guide, or find them as suggestions in the \`reason\` option of ${cmd('warning give')}, ${cmd('timeout give')}, ${cmd('kick')} and ${cmd('ban give')}. Typing your own text always works too.\n\n${list.length ? listText(list.map((r, i) => `${i + 1}. ${r.text}`)) : 'No reasons yet. Press **Add reasons**.'}`);
         rows.push(row(button(cid('cw', g, p, 'rs', 'add'), 'Add reasons', ButtonStyle.Success, list.length >= MAX_REASONS)));
         if (list.length) {
             rows.push(row(new StringSelectMenuBuilder().setCustomId(cid('cw', g, p, 'rs', 'edit')).setPlaceholder('Edit a reason\u2026').addOptions(list.slice(0, 25).map(r => ({ label: trim(r.text, 100), value: r.id })))));
@@ -101,7 +102,7 @@ async function renderWarnings(guild, pathId, tab = 'lv', opts = {}) {
         if (opts.confirmRemove && P.getPaths(cfg)[opts.confirmRemove]) {
             const target = P.getPath(cfg, opts.confirmRemove);
             e.setDescription(`${note}Remove **${P.pathLabel(target)}**? Its ${Object.keys(target.levels).length} levels and escalation rules are deleted. This cannot be undone.`);
-            return { embeds: [e], components: [tabRow, row(button(cid('cw', g, p, 'pa', 'rmdo', target.id), 'Remove path', ButtonStyle.Danger), button(cid('cw', g, p, 'pa', 'view'), 'Cancel'))] };
+            return { embeds: [e], components: [tabRow, row(button(cid('cw', g, p, 'pa', 'rmdo', target.id), 'Remove path', ButtonStyle.Danger), button(cid('cw', g, p, 'pa', 'cancel'), 'Cancel'))] }; // not 'view': that id belongs to the Paths tab button on this same screen, and Discord rejects duplicates
         }
         const active = id => [...activeWarnings.values()].filter(w => w.guildId === g && P.warningPathId(w, cfg) === id).length;
         e.setDescription(`${note}Each path is its own ladder with separate levels and escalation. Strikes never count across paths. (${all.length} of ${MAX_PATHS})\n\n${listText(all.map(x => `${x.id === p ? '\u25B6 ' : ''}${P.pathLabel(x)} \`${x.id}\`: ${Object.keys(x.levels).length} levels, ${active(x.id)} active warnings`))}`);
@@ -127,7 +128,7 @@ async function handleWarnings(interaction) {
     const cfg = await getConfig(guildId), path = P.getPath(cfg, pathId), on = P.multiPath(cfg) ? ` on ${path.name}` : '';
     const log = (area, text) => logChange(guild, guildId, interaction.user, area, text); // every successful change goes to the mod log
 
-    if (action === 'view') return show();
+    if (action === 'view' || action === 'cancel') return show();
     if (action === 'path') return show(tab, {}, interaction.values[0]);
 
     // ── Levels
@@ -152,6 +153,35 @@ async function handleWarnings(interaction) {
             if (r.error) return fail(r.error);
             log('Warning levels', `Level ${level} **${name}**${on} ${r.existed ? 'updated' : 'added'}: ${role.name} for ${durationText(dur)}.`);
             return show('lv', { note: `\u2705 Level ${level} (**${name}**) ${r.existed ? 'updated' : 'added'}: ${role} for **${durationText(dur)}**.` });
+        }
+        // One pop-up creates the role and the level together. Everything is checked before the role is made, so a bad entry never leaves a stray role behind.
+        if (action === 'newrole') {
+            if (!guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) return fail('I need the "Manage Roles" permission to create a role. Give it to me, or pick an existing role.');
+            const next = Math.max(0, ...Object.keys(path.levels).map(Number)) + 1;
+            return interaction.showModal(modal(cid('cw', guildId, pathId, 'lv', 'newmodal'), 'New warning level and role',
+                input('level', 'Level number', { placeholder: '1', value: next, max: 3 }),
+                input('name', 'Level name', { placeholder: 'e.g. Final warning', max: LEVEL_NAME_MAX_LENGTH }),
+                input('duration', 'How long it lasts', { placeholder: 'e.g. 7d, 12h, 1d12h, 30m or forever', max: 30 }),
+                input('rolename', 'Name of the new role', { placeholder: 'e.g. Warning 1', value: `Warning ${next}`, max: 100 }),
+                input('color', 'Role color (optional)', { required: false, placeholder: 'e.g. #E67E22', max: 7 })));
+        }
+        if (action === 'newmodal') {
+            const level = num(field('level')), dur = parseDuration(field('duration') || ''), name = P.cleanLevelName(field('name')), roleName = field('rolename').replace(/[\x00-\x1F\x7F]/g, ' ').trim().slice(0, 100), colorText = field('color').trim();
+            if (!(level >= 1 && level <= 100)) return fail('The level must be a whole number from 1 to 100.');
+            if (!name) return fail('The level needs a name, for example Final warning.');
+            if (!dur) return fail('Invalid duration. Use `7d`, `12h`, `1d12h`, `30m`, `d:h:m:s` or `forever`. Max 365 days.');
+            if (!roleName) return fail('The new role needs a name.');
+            if (colorText && !/^#?[0-9a-fA-F]{6}$/.test(colorText)) return fail('The color must look like `#E67E22`, or be left empty.');
+            if (P.nameTaken(path, name, level)) return fail(`A level called **${name}** already exists on this path. Names must be different.`);
+            if (!guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) return fail('I need the "Manage Roles" permission to create a role.');
+            await interaction.deferUpdate(); // creating a role talks to Discord, so the click is acknowledged first
+            const finish = async o => interaction.editReply(await renderWarnings(guild, pathId, 'lv', o));
+            let role; try { role = await guild.roles.create({ name: roleName, ...(colorText ? { color: parseInt(colorText.replace('#', ''), 16) } : {}), mentionable: false, permissions: [], reason: `Warning level created by ${interaction.user.tag}` }); }
+            catch (e) { return finish({ note: `\u274C Could not create the role: ${e.message}` }); }
+            const r = await P.setLevel(guildId, pathId, level, { name, roleId: role.id, roleName: role.name, durationMs: dur.totalMs, isForever: dur.isForever, durationDisplay: durationText(dur) });
+            if (r.error) { await role.delete('The warning level could not be saved').catch(() => {}); return finish({ note: `\u274C ${r.error}` }); }
+            log('Warning levels', `Role **${role.name}** created, and level ${level} **${name}**${on} ${r.existed ? 'updated' : 'added'}: ${durationText(dur)}.`);
+            return finish({ note: `\u2705 Created ${role} and ${r.existed ? 'updated' : 'added'} level ${level} (**${name}**): **${durationText(dur)}**. Its position is just below my highest role, so I can hand it out.` });
         }
         if (action === 'ren') return show('lv', { pickRename: true });
         if (action === 'renpick') {
@@ -314,7 +344,7 @@ async function handleSettings(interaction) {
         cfg.logChannelId = channel.id; cfg.supportLinkAnnounced = true; saveConfig(guildId, cfg);
         // Posting once right away shows whether I can really write there, instead of finding out on the first real entry.
         await interaction.deferUpdate();
-        const sent = await deliverLog(guild, guildId, { content: `\u{1F4CC} **Join my Support Server:** ${SUPPORT_SERVER_URL}` });
+        const sent = await deliverLog(guild, guildId, { content: `\u{1F4CC} **Join my Support Server:** ${SUPPORT_SERVER_URL}` }, { report: false });
         if (!sent.error) log(`Mod-log channel set to ${channel}.`);
         return interaction.editReply(await renderSettings(guild, sent.error ? `\u26A0\uFE0F Saved ${channel}, but ${sent.error}. Fix that, then press **Send test log**.` : `\u2705 Mod actions are now logged to ${channel}.`));
     }
@@ -322,7 +352,7 @@ async function handleSettings(interaction) {
     if (action === 'logtest') {
         await interaction.deferUpdate();
         const test = new EmbedBuilder().setColor('#ff0000').setTitle('Mod Log Test').setTimestamp().addFields({ name: 'Sent by', value: `${interaction.user}`, inline: true }, { name: 'Result', value: 'If you can read this, mod actions will be logged here.' });
-        const sent = await deliverLog(guild, guildId, { embeds: [test] });
+        const sent = await deliverLog(guild, guildId, { embeds: [test] }, { report: false });
         return interaction.editReply(await renderSettings(guild, sent.error ? `\u274C The test failed: ${sent.error}.` : sent.skipped ? `\u274C ${sent.skipped}` : '\u2705 Test entry posted in the mod-log channel.'));
     }
     if (action === 'dm') { cfg.warnDm = cfg.warnDm === false; saveConfig(guildId, cfg); log(`DM notifications turned ${cfg.warnDm ? 'on' : 'off'}.`); return show(`\u2705 DM notifications are now ${cfg.warnDm ? 'on' : 'off'}.`); }

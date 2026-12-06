@@ -2,7 +2,7 @@
 // Every page shares one layout: a header with the logo and the invite button, the content, and a footer with the links.
 const { BANNER_SIZE, hasBanner } = require('./assets');
 
-const LEGAL_LAST_UPDATED = 'November 28, 2026';
+const LEGAL_LAST_UPDATED = 'December 1, 2026';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -102,12 +102,12 @@ ${status}
 <div class="card"><h3>Escalation</h3><p>Repeated warnings move a member up a level by themselves, optionally with a timeout, up to a cap you choose.</p></div>
 <div class="card"><h3>Timeouts, kicks and bans</h3><p>Including timed bans that lift themselves, and optional cleanup of a banned user's recent messages.</p></div>
 <div class="card"><h3>Notes and history</h3><p>Private moderator notes, and a record of every warning, timeout, kick and ban for each member.</p></div>
-<div class="card"><h3>Scam image protection</h3><p>Register a known scam image once. Reposts, resized copies and copies with a border are removed and the sender is timed out, while unrelated screenshots are left alone.</p></div>
+<div class="card"><h3>Scam image protection</h3><p>Register a known scam image once. Reposts, resized copies, copies with a border and cropped copies (recognised by the words in them) are removed and the sender is timed out, while unrelated screenshots are left alone.</p></div>
 <div class="card"><h3>Spam and cross-channel protection</h3><p>Repeated or near-identical messages are removed, and the same message or image pasted into several channels is caught everywhere it was posted.</p></div>
 <div class="card"><h3>Sting Operation</h3><p>A trap channel for spam bots and hijacked accounts. Anyone who posts in it is deleted, timed out, softbanned or banned, and staff are never touched.</p></div>
 <div class="card"><h3>Message cleanup</h3><p>Delete a member's messages across every channel for a time window, or clear a channel with filters. It reports anything it could not delete instead of claiming success.</p></div>
 <div class="card"><h3>Mod-log and access control</h3><p>Log every action to a channel you choose. Administrators always have access, and you pick which extra role can use the moderation commands.</p></div>
-<div class="card"><h3>Your data stays with your server</h3><p>Records belong to your server and are deleted when the bot is removed. Scam images are never stored, only small fingerprints used to recognise them.</p></div>
+<div class="card"><h3>Your data stays with your server</h3><p>Records belong to your server and are deleted when the bot is removed. Registered scam images are never stored, only small fingerprints and their text. An image that matches a registered scam image is also sent to the bot's operator. Matched images are only stored to improve scam detection.</p></div>
 </div>
 
 <h2>Get started</h2>
@@ -153,7 +153,7 @@ function buildTerms(ctx) {
 <p>The Bot's operator maintains a global list of known scam images. In any server where scam protection is turned on (it is on by default), a matching image is removed and its sender is timed out, regardless of that server's own scam settings. The match is recorded in that server's moderation history. If you believe an image was matched in error, contact us.</p>
 
 <h2>Permissions</h2>
-<p>The Bot asks for the permissions it needs, such as managing roles, kicking and banning members, moderating members (timeouts) and managing messages. Creating a Sting Operation channel or renaming it daily also needs the Manage Channels permission, which is optional. If you remove a permission, the features that depend on it will stop working.</p>
+<p>The Bot asks for the permissions it needs, such as managing roles and channels, kicking and banning members, moderating members (timeouts) and managing messages. Creating a Sting Operation channel or renaming it daily also needs the Manage Channels permission, which is optional. If you remove a permission, the features that depend on it will stop working.</p>
 
 <h2>No warranty</h2>
 <p>The Bot is provided "as is," without warranty of any kind. It may be unavailable, delayed or wrong at times, and automatic detection may miss things or flag the wrong thing. You are responsible for your server and its members.</p>
@@ -184,17 +184,17 @@ function buildPrivacy(ctx) {
 
 <h2>Data we store</h2>
 <ul>
-<li><b>Server configuration:</b> the server (guild) ID, the IDs of the channels and roles you set up (mod-log channel, moderator role, warning roles, the Sting Operation channel), your warning paths with their level names, roles and durations, escalation rules, the premade reasons you save, and your spam, cross-channel, scam protection and Sting Operation settings.</li>
+<li><b>Server configuration:</b> the server (guild) ID, the IDs of the channels and roles you set up (mod-log channel, moderator role, warning roles, the Sting Operation channel), your warning paths with their level names, roles and durations, escalation rules, the premade reasons you save, which channels are locked (with who locked them and the channel's earlier permission settings, so an unlock can restore them), when a problem with the mod-log channel was last reported to you, and your spam, cross-channel, scam protection and Sting Operation settings.</li>
 <li><b>Moderation records:</b> when a warning, timeout, kick, ban, unban, Sting Operation hit or automatic removal happens, we store the affected user's Discord ID and username at that time, the moderator's username (or the Bot, for automatic actions), the reason text, the warning path and level name where one was chosen, the time, and the duration where there is one.</li>
 <li><b>Active warnings and timeouts:</b> the same details, kept so the Bot can remove warning roles and track timeouts when they expire.</li>
 <li><b>Moderator notes:</b> the note text a moderator writes about a user, with the author's username and the time.</li>
-<li><b>Scam image fingerprints:</b> for each registered scam image, a short perceptual hash (a fingerprint, not the image), a very small greyscale thumbnail (32 by 32 pixels, used to confirm matches and far too small to show the original), the image's dimensions, a label, and who added it. We do not keep the images themselves.</li>
+<li><b>Scam image fingerprints:</b> for each registered scam image, a short perceptual hash (a fingerprint, not the image), a very small greyscale thumbnail (32 by 32 pixels, used to confirm matches and far too small to show the original), the image's dimensions, the words read from the image by text recognition (OCR, so that cropped copies can be recognised), a label, and who added it. We do not keep the images themselves.</li>
 </ul>
 
 <h2>Data we process but do not store</h2>
 <ul>
 <li><b>Message text:</b> the Bot reads messages to detect spam, the same message posted across channels, and posts in a Sting Operation channel. A short record of recent messages is kept in memory only, for the detection window (seconds to minutes depending on your settings, never longer than 30 minutes), and is never written to the database.</li>
-<li><b>Images:</b> when a message has an image attachment, the Bot briefly downloads it from Discord's servers into memory, computes a fingerprint to compare with registered scam images, and discards the image.</li>
+<li><b>Images:</b> when a message has an image attachment, the Bot briefly downloads it from Discord's servers into memory, computes a fingerprint and, where text recognition is on, reads the words in it to compare with registered scam images, and discards the image. The one exception is an image that matches a registered scam image: a copy of it is sent to the Bot's operator, see below.</li>
 <li><b>Message cleanup:</b> when the Bot deletes someone's messages (for example after a Sting Operation hit, or with <code>/messages purge</code>), it reads recent message history in the server's channels to find that person's messages. Nothing it reads is stored.</li>
 <li><b>What can appear in your server:</b> if you set a mod-log channel, the Bot posts records of its actions there. For removed spam this can include up to 200 characters of the message text, for a Sting Operation hit up to 300 characters of the message that was posted, and for near-matches of scam images the image itself is shown for review. That channel belongs to your server, and its visibility is up to you.</li>
 </ul>
@@ -206,7 +206,7 @@ function buildPrivacy(ctx) {
 <p>Data is used only to run the Bot's moderation features: applying and expiring warnings, showing history and notes to your moderators, and detecting spam and scam images. We do not sell data, use it for advertising, or build profiles from it.</p>
 
 <h2>Who can see it</h2>
-<p>Moderation records, notes and history for a server are visible to that server's moderators through the Bot's commands and to anyone who can read its mod-log channel. We do not share data with other servers, except that a match against the global scam image list is recorded in the server where it happened. We use hosting and database providers to run the Bot, and the Bot communicates with Discord to function.</p>
+<p>Moderation records, notes and history for a server are visible to that server's moderators through the Bot's commands and to anyone who can read its mod-log channel. We do not share data with other servers, except that a match against the global scam image list is recorded in the server where it happened. When an image matches a registered scam image, in any server, a copy of that image is sent by direct message to the Bot's operator, together with the server's name and ID, the channel's name and ID, the sender's username and ID, the entry it matched and what the Bot did about it. Matched images are only stored to improve scam detection. We use hosting and database providers to run the Bot, and the Bot communicates with Discord to function.</p>
 
 <h2>Retention and deletion</h2>
 <ul>

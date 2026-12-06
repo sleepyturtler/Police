@@ -65,6 +65,17 @@ const mk = (id, ageH, author = 'u') => ({ id, author: { id: author }, createdTim
   out = await H.purgeChannels([mkc('e1')], { userId: 'u', since: now - 86400e3 }); 
   ok('a clean run has no notes', H.purgeNotes(out).length === 0);
 
+  console.log('the count is what was deleted, even when discord.js hands back nothing');
+  // discord.js returns an EMPTY collection when exactly one message is bulk-deleted and it is not cached, although the delete worked.
+  // A spam bot posting once in each of 20 channels used to show "0 deleted".
+  const realistic = (id, n) => { const c = chan(Array.from({ length: n }, (_, i) => mk(id + i, i + 1)), { id }); const orig = c.bulkDelete; c.bulkDelete = async batch => { const r = await orig(batch); return batch.length === 1 ? new Collection() : r; }; return c; };
+  out = await H.purgeChannels(Array.from({ length: 20 }, (_, k) => realistic('one' + k, 1)), { userId: 'u', since: now - 86400e3 });
+  ok('one message in each of 20 channels counts as 20 deleted, not 0', out.deleted === 20 && out.affected === 20 && out.failed === 0);
+  out = await H.purgeChannels([realistic('mix1', 1), realistic('mix2', 7), realistic('mix3', 1), realistic('mix4', 12)], { userId: 'u', since: now - 86400e3 });
+  ok('a mix of single and batched deletions adds up (1 + 7 + 1 + 12 = 21)', out.deleted === 21);
+  const solo = {}; const soloN = await H.bulkDeleteInRange(realistic('solo', 1), { userId: 'u', since: now - 86400e3, stats: solo });
+  ok('a single message deleted on its own is counted as 1', soloN === 1 && solo.deleted === 1 && solo.failed === 0);
+
   console.log('notes');
   const notes = H.purgeNotes({ failed: 2, tooOld: 7, oldDeleted: 3, capped: [{ id: '1' }], errors: [{ id: '2' }], skipped: [{ id: '3' }, { id: '4' }] }, '`/messages purge`');
   const txt = notes.join('\n');

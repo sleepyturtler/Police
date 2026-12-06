@@ -1,5 +1,6 @@
 // Embed and component builders for list, config and note views.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, StringSelectMenuBuilder } = require('discord.js');
+const { cmd } = require('../mentions');
 const { activeTimeouts, activeWarnings, configCache, getNotes } = require('../db');
 const { getPath, multiPath, warnLabel, warningPathId } = require('../paths');
 const { getGlobalScamHashes, getScamHashes, getScamProtConfig } = require('../scam/store');
@@ -27,7 +28,9 @@ function buildWarnlistEmbed(guildId, page) {
     if (!userIds.length) { embed.setDescription('No active warnings in this server.'); if (toField) embed.addFields(toField); return { embed, totalPages: total, page }; }
     for (const uid of userIds.slice(page * 10, (page + 1) * 10)) {
         const w0 = byUser[uid][0];
-        embed.addFields({ name: w0.userTag || `<@${uid}>`, value: byUser[uid].map(w => `• ${warnLabel(w)}${multi ? ` (${getPath(cfg, warningPathId(w, cfg)).name})` : ''} - ${w.isForever ? 'Permanent' : `expires <t:${Math.floor(w.expiresAt / 1000)}:R>`}`).join('\n') });
+        // A field value is limited to 1024 characters: a user with many warnings used to make the whole command fail.
+        const lines = byUser[uid].map(w => `• ${warnLabel(w)}${multi ? ` (${getPath(cfg, warningPathId(w, cfg)).name})` : ''} - ${w.isForever ? 'Permanent' : `expires <t:${Math.floor(w.expiresAt / 1000)}:R>`}`).join('\n');
+        embed.addFields({ name: String(w0.userTag || `<@${uid}>`).slice(0, 256), value: lines.length > 1024 ? `${lines.slice(0, 1000).replace(/\n[^\n]*$/, '')}\n\u2026 and more` : lines });
     }
     if (page === 0 && toField) embed.addFields(toField);
     return { embed, totalPages: total, page };
@@ -59,7 +62,7 @@ async function buildGlobalHashesEmbed() {
 
 async function buildScamListEmbed(guildId) {
     const hashes = await getScamHashes(guildId), spc = await getScamProtConfig(guildId), meGuild = client.guilds.cache.get(guildId), warnField = meGuild ? mentionEveryoneWarningField(meGuild) : null;
-    if (!hashes.length) { const emptyEmbed = new EmbedBuilder().setColor('#5865F2').setTitle('Scam Image Registry').setDescription('No scam images registered. Use `/scam add` to add one.'); if (warnField) emptyEmbed.addFields(warnField); return { embeds: [emptyEmbed], components: [] }; }
+    if (!hashes.length) { const emptyEmbed = new EmbedBuilder().setColor('#5865F2').setTitle('Scam Image Registry').setDescription(`No scam images registered. Use ${cmd('scam add')} to add one.`); if (warnField) emptyEmbed.addFields(warnField); return { embeds: [emptyEmbed], components: [] }; }
     const embed = new EmbedBuilder().setColor('#5865F2').setTitle('Scam Image Registry').setTimestamp().setDescription(`**${hashes.length}** image${hashes.length>1?'s':''} registered — detection **${spc.enabled?'enabled':'disabled'}**`).addFields({ name: 'Threshold', value: `${spc.threshold} (Hamming distance)`, inline: true }, { name: 'On Detection', value: [spc.deleteMsg?'Delete message':null, spc.timeoutMs?`Timeout ${spc.timeoutDisplay}`:null].filter(Boolean).join(' + ')||'No action', inline: true });
     if (warnField) embed.addFields(warnField);
     for (const h of hashes.slice(0,20)) embed.addFields({ name: `ID ${h.id} — ${h.label}`, value: `Hash: \`${h.hash}\` · Added by ${h.addedBy} <t:${Math.floor(h.addedAt/1000)}:R>${legacyNote(h)}` });
@@ -90,4 +93,29 @@ async function buildNoteListEmbed(guildId, user) {
     return embed;
 }
 
-module.exports = { buildGlobalHashesEmbed, buildNoteListEmbed, buildNoteViewEmbed, buildScamListEmbed, buildWarnlistEmbed, customIdMatches, refreshBtn, warnlistRow };
+// ── The /ban remove list ──────────────────────────────────────────────────
+// A dropdown holds at most 25 options and a message at most 5 rows, so the banned users are spread over up to 4 dropdowns
+// (100 users) with a row of page buttons under them when there are more. Everyone is reachable: the page buttons step through
+// the whole list, sorted by name so the pages stay put between clicks.
+const UNBAN_MENU_SIZE = 25, UNBAN_MENUS_PER_PAGE = 4, UNBAN_PAGE_SIZE = UNBAN_MENU_SIZE * UNBAN_MENUS_PER_PAGE;
+
+// `list` is an array of bans ({ user, reason }). Returns { embeds, components } for the given page (0 based, clamped).
+function buildUnbanList(list, guildId, page = 0) {
+    const sorted = [...list].sort((a, b) => a.user.tag.toLowerCase().localeCompare(b.user.tag.toLowerCase()) || (a.user.id < b.user.id ? -1 : 1));
+    const pages = Math.max(1, Math.ceil(sorted.length / UNBAN_PAGE_SIZE)), p = Math.min(Math.max(0, Number.isInteger(page) ? page : 0), pages - 1);
+    const slice = sorted.slice(p * UNBAN_PAGE_SIZE, (p + 1) * UNBAN_PAGE_SIZE), first = p * UNBAN_PAGE_SIZE;
+    const embed = new EmbedBuilder().setColor('#5865F2').setTitle('🔓 Unban a User').setDescription(`This server has **${sorted.length}** banned user${sorted.length === 1 ? '' : 's'}. Pick one from the dropdowns below to unban them${pages > 1 ? `, or use the buttons to see more.\n\nShowing **${first + 1} to ${first + slice.length}** of ${sorted.length} (page ${p + 1} of ${pages}), sorted by name.` : '.'}`);
+    const rows = [];
+    for (let i = 0; i < slice.length; i += UNBAN_MENU_SIZE) {
+        const chunk = slice.slice(i, i + UNBAN_MENU_SIZE);
+        rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`unban_select_${guildId}_${p}_${i / UNBAN_MENU_SIZE}`)
+            .setPlaceholder(`Banned users ${first + i + 1} to ${first + i + chunk.length}`)
+            .addOptions(chunk.map(b => ({ label: b.user.tag.slice(0, 100), description: `${b.user.id} | ${b.reason || 'No reason provided'}`.slice(0, 100), value: b.user.id })))));
+    }
+    if (pages > 1) rows.push(new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`unban_page_${p - 1}_${guildId}`).setLabel('Previous').setStyle(ButtonStyle.Secondary).setDisabled(p === 0),
+        new ButtonBuilder().setCustomId(`unban_page_${p + 1}_${guildId}`).setLabel('Next').setStyle(ButtonStyle.Primary).setDisabled(p >= pages - 1)));
+    return { embeds: [embed], components: rows, page: p, pages };
+}
+
+module.exports = { UNBAN_PAGE_SIZE, buildGlobalHashesEmbed, buildNoteListEmbed, buildNoteViewEmbed, buildScamListEmbed, buildUnbanList, buildWarnlistEmbed, customIdMatches, refreshBtn, warnlistRow };

@@ -37,9 +37,10 @@ async function handleSpam(message, matchedMessages, spc) {
     if (spamCooldown.has(key)) return;
     spamCooldown.add(key); setTimeout(() => spamCooldown.delete(key), 5000);
     const botMember = guild.members.me, canDelete = spc.deleteMsg && botMember.permissionsIn(channel).has(PermissionFlagsBits.ManageMessages);
+    let removed = 0; // how many messages were really sent for deletion: none when deleting is off or not allowed, and messages with reactions are kept
     if (canDelete) {
         // Skip messages that have reactions — may be pinned/community content
-        const idsToDelete = matchedMessages.filter(m => !m.hasReactions).map(m => m.msgId);
+        const idsToDelete = matchedMessages.filter(m => !m.hasReactions).map(m => m.msgId); removed = idsToDelete.length;
         if (idsToDelete.length) channel.bulkDelete(idsToDelete).catch(async () => {
             for (const id of idsToDelete) { const msg = await channel.messages.fetch(id).catch(() => null); if (msg) msg.delete().catch(() => {}); }
         });
@@ -54,9 +55,9 @@ async function handleSpam(message, matchedMessages, spc) {
     }
     const cfg = await getConfig(guildId);
     const E2 = (c, t) => new EmbedBuilder().setColor(c).setTitle(t).setTimestamp();
-    channel.send({ embeds: [E2('#ff0000','Spam Detected').setDescription(`${author}'s repeated messages were removed.`).addFields({ name: 'Messages Removed', value: `${matchedMessages.length}`, inline: true }, ...(timedOut ? [{ name: 'Consequence', value: `Timed out for ${spc.timeoutDisplay}`, inline: true }] : []))] }).catch(() => {});
+    channel.send({ embeds: [E2('#ff0000','Spam Detected').setDescription(`${author}'s repeated messages were ${removed ? 'removed' : 'detected'}.`).addFields({ name: removed ? 'Messages Removed' : 'Messages Detected', value: `${removed || matchedMessages.length}`, inline: true }, ...(timedOut ? [{ name: 'Consequence', value: `Timed out for ${spc.timeoutDisplay}`, inline: true }] : []))] }).catch(() => {});
     if (cfg.warnDm !== false) author.send({ embeds: [E2('#ff0000','Your messages were removed').setDescription(`You were detected as spamming in **${guild.name}**.`).addFields(...(timedOut ? [{ name: 'Consequence', value: `Timed out for ${spc.timeoutDisplay}`, inline: true }] : [])).setFooter({ text: 'If you believe this is a mistake, contact a moderator' })] }).catch(() => {});
-    logMod(guild, guildId, E2('#ff0000','Spam Auto-Removed').addFields({ name: 'User', value: `${author} (${author.tag})`, inline: true }, { name: 'Channel', value: `${channel}`, inline: true }, { name: 'Messages Removed', value: `${matchedMessages.length}`, inline: true }, ...(timedOut ? [{ name: 'Timeout', value: spc.timeoutDisplay, inline: true }] : []), { name: 'Content', value: matchedMessages[0]?.content?.slice(0, 200) || '(empty)' }));
+    logMod(guild, guildId, E2('#ff0000','Spam Auto-Removed').addFields({ name: 'User', value: `${author} (${author.tag})`, inline: true }, { name: 'Channel', value: `${channel}`, inline: true }, { name: 'Messages Removed', value: `${removed} of ${matchedMessages.length}`, inline: true }, ...(timedOut ? [{ name: 'Timeout', value: spc.timeoutDisplay, inline: true }] : []), { name: 'Content', value: matchedMessages[0]?.content?.slice(0, 200) || '(empty)' }));
     addHistory(guildId, author.id, { guildId, userId: author.id, userTag: author.tag, type: 'spam_remove', reason: `Spam: ${matchedMessages.length}x`, issuedBy: client.user.tag, issuedAt: Date.now() });
 }
 

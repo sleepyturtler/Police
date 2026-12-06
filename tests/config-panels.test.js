@@ -20,7 +20,7 @@ function world(cfg) {
   const id = 'P' + (++n), roles = new Map([['r1', 1], ['r2', 1], ['r5', 1], ['hi', 99], ['bot', 7]].map(([r, pos]) => [r, { id: r, name: r, position: pos, managed: r === 'bot', toString: () => `<@&${r}>` }]));
   roles.set(id, { id, name: '@everyone', position: 0, toString: () => '@everyone' });
   const sent = [], chan = { id: 'c9', toString: () => '<#c9>', send: async p => { sent.push(p); } };
-  const guild = { id, roles: { cache: roles }, channels: { cache: new Map([['c9', chan]]) }, members: { me: { roles: { highest: { position: 10 } }, permissionsIn: () => ({ has: () => true }) } } };
+  const made = [], guild = { id, roles: { cache: roles, made, create: async o => { if (guild.roles.failCreate) throw new Error('Maximum number of roles reached'); const rid = 'new' + (made.length + 1), r = { id: rid, name: o.name, position: 3, opts: o, deleted: false, toString: () => `<@&${rid}>`, delete: async () => { r.deleted = true; } }; made.push(r); roles.set(r.id, r); return r; } }, channels: { cache: new Map([['c9', chan]]) }, members: { me: { roles: { highest: { position: 10 } }, permissions: { has: () => !guild.noManageRoles }, permissionsIn: () => ({ has: () => true }) } } };
   db.configCache.set(id, cfg ?? { levels: { 1: lv('r1'), 2: lv('r2') }, escalation: { thresholds: { 1: 3 } } });
   return { id, guild, roles, chan, sent };
 }
@@ -72,6 +72,33 @@ const cfgOf = async w => db.getConfig(w.id);
   i = await go(w, `cw:${w.id}:discord:lv:renmodal:1`, { fields: { name: 'FINAL WARNING' } }); ok('a name another level already has is refused, whatever its case', /already exists/.test(desc(out(i))) && !(await cfgOf(w)).paths.discord.levels[1].name);
   i = await go(w, `cw:${w.id}:discord:lv:renmodal:1`, { fields: { name: '   ' } }); ok('an empty name is refused', /needs a name/.test(desc(out(i))));
   i = await go(w, `cw:${w.id}:discord:lv:renmodal:9`, { fields: { name: 'Ghost' } }); ok('renaming a level that is gone is reported', /not configured/.test(desc(out(i))));
+
+  console.log('creating a role while adding a level');
+  w = world(); i = await go(w, `cw:${w.id}:discord:lv:add`);
+  ok('the pick-a-role screen has a Create a new role button next to Cancel, and says so', ids(out(i)).some(x => x.endsWith('lv:newrole')) && ids(out(i)).some(x => x.endsWith('lv:view')) && /Create a new role/.test(desc(out(i))));
+  i = await go(w, `cw:${w.id}:discord:lv:newrole`); const nm = i.calls[0][1].toJSON(), nf = nm.components.map(r => r.components[0]);
+  ok('the button opens one pop-up with level, name, duration, new role name and an optional color', i.calls[0][0] === 'modal' && nm.custom_id === `cw:${w.id}:discord:lv:newmodal` && nf.map(f => f.custom_id).join() === 'level,name,duration,rolename,color' && nf[4].required === false);
+  ok('the number and the role name are pre-filled with the next free level', nf[0].value === '3' && nf[3].value === 'Warning 3');
+  w.guild.noManageRoles = true; i = await go(w, `cw:${w.id}:discord:lv:newrole`); ok('without Manage Roles the button explains and opens nothing', i.calls[0][0] === 'update' && /Manage Roles/.test(desc(out(i)))); w.guild.noManageRoles = false;
+  const f4 = (o = {}) => ({ level: '3', name: 'Final warning', duration: '14d', rolename: 'Warning 3', color: '#E67E22', ...o });
+  i = await go(w, `cw:${w.id}:discord:lv:newmodal`, { fields: f4() }); c = (await cfgOf(w)).levels[3] ?? (await cfgOf(w)).paths?.discord.levels[3]; const role = w.guild.roles.made[0];
+  ok('submitting creates the role with that name and color, not mentionable and with no permissions', w.guild.roles.made.length === 1 && role.opts.name === 'Warning 3' && role.opts.color === 0xE67E22 && role.opts.mentionable === false && role.opts.permissions.length === 0);
+  ok('and the level uses the new role, with its name and duration', c.roleId === 'new1' && c.roleName === 'Warning 3' && c.name === 'Final warning' && c.durationDisplay === '14d');
+  ok('the panel shows the new level and says the role was created', i.calls[0][0] === 'defer' && i.calls.at(-1)[0] === 'edit' && /Created <@&new1> and added level 3/.test(desc(out(i))) && /Final warning \(Level 3\)/.test(desc(out(i))));
+  w = world({ levels: { 1: lv('r1') }, logChannelId: 'c9' }); await go(w, `cw:${w.id}:discord:lv:newmodal`, { fields: f4({ level: '2', color: '' }) }); await new Promise(r => setTimeout(r, 10));
+  ok('without a color the role is made with the default color, and the change is logged', w.guild.roles.made[0].opts.color === undefined && w.sent.some(p => p.embeds?.[0] && /Role \*\*Warning 3\*\* created/.test(j(p.embeds[0]).fields.find(f => f.name === 'Change').value)));
+  w = world(); await go(w, `cw:${w.id}:discord:lv:newmodal`, { fields: f4({ color: 'E67E22' }) }); ok('a color without the # works too', w.guild.roles.made[0].opts.color === 0xE67E22);
+  w = world(); await go(w, `cw:${w.id}:discord:lv:newmodal`, { fields: f4({ level: '1' }) }); ok('using an existing level number replaces that level with the new role', (await cfgOf(w)).paths.discord.levels[1].roleId === 'new1' && /updated level 1/.test(desc(out(await go(w, `cw:${w.id}:discord:lv:view`)))) === false);
+  for (const [label, f, msg] of [['a bad level number', { level: 'abc' }, /whole number/], ['a missing level name', { name: '  ' }, /needs a name/], ['a name another level has', { name: 'verbal', level: '3' }, /already exists/], ['a bad duration', { duration: 'soon' }, /Invalid duration/], ['a missing role name', { rolename: '   ' }, /role needs a name/], ['a bad color', { color: 'orange' }, /color must look like/]]) {
+    w = world({ paths: undefined, levels: { 1: { ...lv('r1'), name: 'Verbal' } }, escalation: { thresholds: {} } }); i = await go(w, `cw:${w.id}:discord:lv:newmodal`, { fields: f4(f) });
+    ok(`${label} is refused with an explanation, before any role is created`, msg.test(desc(out(i))) && w.guild.roles.made.length === 0 && i.calls[0][0] === 'update');
+  }
+  w = world(); w.guild.roles.failCreate = true; i = await go(w, `cw:${w.id}:discord:lv:newmodal`, { fields: f4() });
+  ok('if Discord refuses to create the role (for example the role limit) it says so and saves no level', /Could not create the role: Maximum number of roles/.test(desc(out(i))) && !(await cfgOf(w)).levels[3]);
+  w = world(); const P_ = require(S + 'paths'); const keep = P_.setLevel; P_.setLevel = async () => ({ error: 'A level called **x** already exists.' }); i = await go(w, `cw:${w.id}:discord:lv:newmodal`, { fields: f4() }); P_.setLevel = keep;
+  ok('if saving the level fails after the role was made, the new role is deleted again', w.guild.roles.made[0].deleted === true && /already exists/.test(desc(out(i))));
+  i = await go(w, `cw:${w.id}:discord:lv:newmodal`, { member: nobody, fields: f4() }); ok('someone without access is refused', i.calls[0][0] === 'reply' && /No permission/.test(i.calls[0][1].content) && w.guild.roles.made.length === 1);
+  r = await renderWarnings(w.guild, 'discord', 'lv', { pickRole: true }); { const b = budget(r); ok('the pick screen fits Discord\'s limits', b.comps <= 40 && b.chars <= 4000); }
 
   console.log('escalation rules');
   w = world(); i = await go(w, `cw:${w.id}:discord:es:addrule`);
