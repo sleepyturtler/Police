@@ -107,3 +107,8 @@ The ultimate moderation bot for discord.
 
 ## What OCR saw:
 - Every page that registers a scam image (`/scam add`, `/globalhashes add`, the "text added" page, and the add buttons on a review) now shows the text OCR read, as written, in a code block, with the word count and how sure the reading was. When the text is not stored it says why (nothing found, image too small, too little text, not clear enough, or text reading switched off for the server) and still shows what was seen. The text is shown in a code block as plain characters, so nothing in it can format, link or ping.
+
+## OCR on a slow host:
+- OCR is on by default for the whole bot (`SCAM_OCR=off` switches it off) and for every server (`/scam config ocr:false` switches a server off).
+- Render's free plan gives the bot a small share of a CPU, so the engine's first start and each reading can take many seconds. The limits are therefore generous and can be changed with env vars: `SCAM_OCR_TIMEOUT_MS` (an incoming image, default 30000), `SCAM_OCR_REGISTER_TIMEOUT_MS` (registering an image, default 180000) and `SCAM_OCR_WARMUP_MS` (the first start, default 240000).
+- The slow first start runs once, in a warm-up with its own limit, and does not count against an image (before, every image timed out and restarted the engine, so nothing was ever read). Only the part of an image that has content is read: plain borders are cut away and small images are enlarged, so a screenshot of a few lines on a big white page is read as a small strip. The logs show `ocr: engine ready in N s`, and `ocr: reading took N s` for readings over 5 seconds. When reading fails the registration page says why.

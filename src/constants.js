@@ -16,7 +16,12 @@ const SCAM_OCR_MIN_WORDS = 5;
 const SCAM_OCR_MIN_CONFIDENCE = 45;  // tesseract's own confidence (0 to 100); below this the text is probably noise
 const SCAM_OCR_MATCH = 0.8;          // how much of the shorter text must appear in the longer one
 const SCAM_OCR_MIN_LENGTH_RATIO = 0.4; // and the shorter text must be at least this fraction of the longer, so a short phrase inside a long unrelated text never matches
-const SCAM_OCR_TIMEOUT_MS = 8000;
+// Hardcoded with env overrides. The host this runs on can have a tiny share of a CPU (Render's free plan has 0.1), where reading one
+// screenshot can take tens of seconds, so the limits are generous: an incoming image waits up to 30 s, registering one up to 3 minutes,
+// and the engine's first start (loading the language data and compiling the engine, which is the slowest part) up to 4 minutes.
+const SCAM_OCR_TIMEOUT_MS = parseInt(process.env.SCAM_OCR_TIMEOUT_MS) || 30_000;
+const SCAM_OCR_REGISTER_TIMEOUT_MS = parseInt(process.env.SCAM_OCR_REGISTER_TIMEOUT_MS) || 180_000;
+const SCAM_OCR_WARMUP_MS = parseInt(process.env.SCAM_OCR_WARMUP_MS) || 240_000;
 const SCAM_OCR_QUEUE_MAX = 6;         // images waiting to be read; beyond this new ones skip OCR (hash matching still runs)
 const SCAM_OCR_IDLE_MS = 10 * 60 * 1000; // the OCR engine is shut down after this long unused, to free its memory
 const SCAM_OCR_CACHE = 300;           // texts remembered per image, so a repeated image is read once
@@ -93,7 +98,7 @@ const FLOW_TTL_MS = numEnv('WARNING_FLOW_MINUTES', 5) * 60 * 1000;
 const INVITE_PERMISSIONS = PermissionFlagsBits.ManageRoles | PermissionFlagsBits.KickMembers | PermissionFlagsBits.BanMembers | PermissionFlagsBits.ModerateMembers | PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages | PermissionFlagsBits.EmbedLinks | PermissionFlagsBits.ReadMessageHistory | PermissionFlagsBits.ViewAuditLog | PermissionFlagsBits.ManageMessages | PermissionFlagsBits.ManageChannels;
 
 module.exports = {
-    CROSSPOST_DEFAULT_IMAGE_THRESHOLD, CROSSPOST_MAX_IMAGE_THRESHOLD, INVITE_PERMISSIONS, MAX_SCAM_IMAGE_BYTES, SCAM_FORWARD_ENABLED, SCAM_FORWARD_FILE_MAX_BYTES, SCAM_FORWARD_INTERVAL_MS, SCAM_FORWARD_QUEUE_MAX, SCAM_FORWARD_QUEUE_MAX_BYTES, SCAM_FORWARD_USER_ID, SCAM_OCR_CACHE, SCAM_OCR_ENABLED, SCAM_OCR_IDLE_MS, SCAM_OCR_MATCH, SCAM_OCR_MIN_CHARS, SCAM_OCR_MIN_CONFIDENCE, SCAM_OCR_MIN_LENGTH_RATIO, SCAM_OCR_MIN_WORDS, SCAM_OCR_QUEUE_MAX, SCAM_OCR_TIMEOUT_MS, MAX_SCAM_IMAGE_PIXELS, MAX_TIMEOUT_MS, OWNER_ID,
+    CROSSPOST_DEFAULT_IMAGE_THRESHOLD, CROSSPOST_MAX_IMAGE_THRESHOLD, INVITE_PERMISSIONS, MAX_SCAM_IMAGE_BYTES, SCAM_FORWARD_ENABLED, SCAM_FORWARD_FILE_MAX_BYTES, SCAM_FORWARD_INTERVAL_MS, SCAM_FORWARD_QUEUE_MAX, SCAM_FORWARD_QUEUE_MAX_BYTES, SCAM_FORWARD_USER_ID, SCAM_OCR_CACHE, SCAM_OCR_ENABLED, SCAM_OCR_IDLE_MS, SCAM_OCR_MATCH, SCAM_OCR_MIN_CHARS, SCAM_OCR_MIN_CONFIDENCE, SCAM_OCR_MIN_LENGTH_RATIO, SCAM_OCR_MIN_WORDS, SCAM_OCR_QUEUE_MAX, SCAM_OCR_REGISTER_TIMEOUT_MS, SCAM_OCR_TIMEOUT_MS, SCAM_OCR_WARMUP_MS, MAX_SCAM_IMAGE_PIXELS, MAX_TIMEOUT_MS, OWNER_ID,
     SCAM_ASPECT_TOLERANCE, SCAM_CROP_LEGACY_MAX_DISTANCE, SCAM_CROP_MAX_DISTANCE, SCAM_CROP_NCC_MIN, SCAM_DEFAULT_THRESHOLD, SCAM_FLAT_MIN_STDDEV, SCAM_GLOBAL_THRESHOLD,
     SCAM_LEGACY_MAX_DISTANCE, SCAM_MAX_THRESHOLD, SCAM_NCC_MIN, SCAM_NCC_STRONG, SCAM_PHASH_MAX_DISTANCE,
     GITHUB_URL, STING_DEFAULT_TIMEOUT_MS, STING_DELETE_WINDOW_MS, STING_PURGE_BUDGET_MS, STING_PURGE_MAX_PAGES, SUPPORT_SERVER_URL, TOPGG_URL, WEBSITE_URL,
