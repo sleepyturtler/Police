@@ -1,17 +1,26 @@
 {
   "name": "Police",
-  "version": "2.3.1",
+  "version": "2.8.4-b",
   "description": "The best moderation bot",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node tests/run-all.js",
+    "test:stress": "node tests/stress/matcher-stress.js"
   },
-  "keywords": ["discord", "bot", "moderation", "warnings"],
+  "keywords": [
+    "discord",
+    "bot",
+    "moderation",
+    "warnings"
+  ],
   "author": "sleepy",
   "license": "MIT",
   "dependencies": {
-    "discord.js": "^14.14.1",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "discord.js": "^14.19.0",
     "pg": "^8.11.0",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "tesseract.js": "^7.0.0"
   }
 }

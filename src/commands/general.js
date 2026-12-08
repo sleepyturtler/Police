@@ -2,7 +2,7 @@
 const { MessageFlags } = require('discord.js');
 const { INVITE_PERMISSIONS } = require('../constants');
 const { client } = require('../client');
-const { helpOverviewEmbed, helpRows } = require('../ui/help');
+const { helpOverviewScreen } = require('../ui/help');
 
 async function runInvite(ctx) {
     const { E, reply } = ctx;
@@ -11,7 +11,7 @@ async function runInvite(ctx) {
 }
 
 async function runHelp(ctx) {
-    const { reply } = ctx; await reply({ embeds: [helpOverviewEmbed()], components: helpRows(), flags: [MessageFlags.Ephemeral] }); 
+    const { reply } = ctx; await reply({ ...helpOverviewScreen(), flags: [MessageFlags.Ephemeral] }); 
 }
 
 module.exports = { runHelp, runInvite };

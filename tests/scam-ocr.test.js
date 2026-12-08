@@ -48,7 +48,8 @@ const fieldOf = (embed, n) => embed.toJSON().fields.find(f => f.name === n)?.val
   ok('unclear text says how unsure the reading is and what it needs', /not clear enough \(20% sure, it needs 45%\)/.test(dr({ raw: 'a b c d e f g h i j k l m n o p q r s t u v w x y z a b c d e f', norm: 'ab', confidence: 20, usable: false })));
   ok('text that could change the formatting or ping cannot: backticks are replaced, so there is exactly one code block', (() => { const t = dr({ raw: 'Hi @everyone ``` **bold** `x` [link](http://e.x)', norm: 'hi everyone bold link http e x', confidence: 90, usable: false }); return (t.match(/```/g) ?? []).length === 2 && !/``` /.test(t.split('\n')[1] ?? ''); })());
   ok('a long text is cut so the whole field stays within Discord\'s 1024 characters', dr({ raw: 'word '.repeat(2000), norm: 'word '.repeat(100).trim(), confidence: 95, usable: true }).length <= 1024 && /\.\.\.\n```$/.test(dr({ raw: 'word '.repeat(2000), norm: 'word '.repeat(100).trim(), confidence: 95, usable: true })));
-  ok('nothing seen, too small, switched off and "did not run" each have their own plain sentence', /No text was found/.test(dr({ raw: '', usable: false })) && /too small/.test(dr({ tooSmall: true, raw: '' })) && /switched off for this server/.test(dr(null, { off: true })) && /did not run/.test(dr(null)));
+  ok('nothing seen, too small, switched off and "did not run" each have their own plain sentence', /No text was found/.test(dr({ raw: '', usable: false })) && /too small/.test(dr({ tooSmall: true, raw: '' })) && /switched off for this server/.test(dr(null, { off: true })) && /switched off for the whole bot/.test(dr(null)));
+  ok('a failed reading says why, and how to give a slow host more time', /^Text reading failed: reading the image timed out after 30 s\. Only the picture is matched\..*SCAM_OCR_REGISTER_TIMEOUT_MS/.test(dr({ error: 'reading the image timed out after 30 s', raw: '', usable: false })));
 
   console.log('reading text from images (real OCR)');
   const imgs = { orig: await render(SCAM), other: await render(OTHER), plain: await sharp({ create: { width: 400, height: 300, channels: 3, background: '#3b82f6' } }).png().toBuffer(), tiny: await render(['hi'], { w: 80, h: 50, size: 12, y: 30 }) };
@@ -67,6 +68,47 @@ const fieldOf = (embed, n) => embed.toJSON().fields.find(f => f.name === n)?.val
   ok('a flood of images skips OCR beyond the queue limit instead of waiting, and never throws', burst.filter(x => x === null).length === 10 - C.SCAM_OCR_QUEUE_MAX && burst.filter(x => x === '').length === C.SCAM_OCR_QUEUE_MAX);
   ok('registering waits its turn instead of being skipped', (await Promise.all(Array.from({ length: 8 }, () => OCR.registerText(imgs.plain)))).length === 8);
   ok('corrupt data is a null result, not an exception', (await OCR.extractText(Buffer.from('not an image'), 'bad')) === null);
+
+  console.log('reading is cheap enough for a slow host');
+  const shotWhite = await render(SCAM, { w: 1920, h: 1080, bg: '#ffffff', fg: '#000000', size: 18, x: 30, y: 50, gap: 30 });
+  const meta = async b => sharp(b).metadata();
+  const prepShot = await meta(await OCR.prepare(shotWhite));
+  ok('a screenshot of a few lines on a big white page is cut down to the text, so the engine reads a strip instead of a full page', prepShot.height < 300 && prepShot.width >= 600 && prepShot.width <= 900 && prepShot.width * prepShot.height < 1920 * 1080 / 5);
+  const small = await meta(await OCR.prepare(await render(['Hi there friend'], { w: 300, h: 100, size: 26, x: 10, y: 55 })));
+  ok('a small image is enlarged (at most three times) so small text is readable', small.width > 600 && small.width <= 900);
+  const dark = await meta(await OCR.prepare(imgs.orig));
+  ok('a dark banner keeps its size (up to 1600 wide)', dark.width >= 800 && dark.width <= 1700);
+  ok('an image of one flat colour (nothing to cut) is still prepared, and one too small to hold text gives nothing', (await OCR.prepare(imgs.plain)) !== null && (await OCR.prepare(imgs.tiny)) === null);
+  ok('a thin strip of text (600 by 60) is read; a sliver 20 pixels tall is not', (await OCR.prepare(await render(['Claim your reward now'], { w: 600, h: 60, size: 26, x: 10, y: 40 }))) !== null && (await OCR.prepare(await render(['x'], { w: 600, h: 20, size: 10, x: 10, y: 14 }))) === null);
+  const dShot = await OCR.readDetails(shotWhite);
+  ok('the Notepad-style screenshot (small black text on a big white page) is read, all three lines', dShot.usable && /congratulations/i.test(dShot.raw) && /claim your reward/i.test(dShot.raw) && /click the link below/i.test(dShot.raw));
+  ok('the default limits suit a host with a tiny CPU: 30 s per incoming image, 3 minutes to register one, 4 minutes for the first start', C.SCAM_OCR_TIMEOUT_MS === 30000 && C.SCAM_OCR_REGISTER_TIMEOUT_MS === 180000 && C.SCAM_OCR_WARMUP_MS === 240000);
+
+  console.log('a slow engine');
+  await OCR.stopWorker(); const real = { ...OCR.settings }; let created = 0, terminated = 0, reads = 0;
+  const fake = ({ createMs = 0, firstMs = 0, readMs = 0, text = 'claim your reward now at the free gift page today' } = {}) => async () => { created++; await wait(createMs); let first = true;
+    return { setParameters: async () => {}, terminate: async () => { terminated++; }, recognize: async () => { reads++; await wait(first ? firstMs : readMs); first = false; return { data: { text, confidence: 90 } }; } }; };
+  Object.assign(OCR.settings, { timeoutMs: 150, registerTimeoutMs: 600, warmupMs: 2000, createWorker: fake({ createMs: 400, firstMs: 400, readMs: 50 }) });
+  let t = Date.now(); const slowStart = await OCR.extractText(imgs.orig, 'slow1');
+  ok('the engine\'s slow start (800 ms here) does not count against the image\'s 150 ms limit, so the image is read', typeof slowStart === 'string' && slowStart.length > 10 && Date.now() - t >= 800 && created === 1);
+  t = Date.now(); await OCR.extractText(imgs.orig, 'slow2'); ok('and the engine is started once, then reused', created === 1 && Date.now() - t < 400);
+  await OCR.stopWorker(); created = 0; terminated = 0; OCR.settings.createWorker = fake({ readMs: 400 });
+  const tooSlow = await OCR.extractText(imgs.orig, 'slow3');
+  ok('an image that takes longer than its limit gives null (hash matching carries on) and the engine is thrown away', tooSlow === null && terminated === 1);
+  OCR.settings.createWorker = fake({ readMs: 10 }); const after = await OCR.extractText(imgs.orig, 'slow4');
+  ok('the next image gets a fresh engine and is read', typeof after === 'string' && after.length > 10 && created === 2);
+  await OCR.stopWorker(); OCR.settings.createWorker = fake({ readMs: 300 });
+  const reg = await OCR.readDetails(imgs.orig); const inc = await OCR.extractText(imgs.orig, 'slow5');
+  ok('registering an image has its own longer limit: the same 300 ms read succeeds there and times out for an incoming image', reg.usable && inc === null);
+  await OCR.stopWorker(); OCR.settings.createWorker = fake({ readMs: 900 }); const failedReg = await OCR.readDetails(imgs.orig);
+  ok('a registration that really is too slow reports the reason instead of silently doing nothing', /reading the image timed out after \d+ s/.test(failedReg.error) && !failedReg.usable);
+  await OCR.stopWorker(); OCR.settings.warmupMs = 100; OCR.settings.createWorker = fake({ firstMs: 500 }); const failedStart = await OCR.readDetails(imgs.orig);
+  ok('an engine that cannot even start in time is reported as such', /starting the text engine timed out/.test(failedStart.error));
+  OCR.settings.warmupMs = 2000; OCR.settings.createWorker = fake({}); const retry = await OCR.readDetails(imgs.orig);
+  ok('and a later attempt starts it again (a failed start is not remembered)', retry.usable);
+  OCR.settings.createWorker = async () => { throw new Error('cannot load language data'); }; await OCR.stopWorker(); const noEngine = await OCR.readDetails(imgs.orig);
+  ok('an engine that cannot be created at all is reported with the reason', /cannot load language data/.test(noEngine.error) && /^Text reading failed: cannot load language data/.test(T.describeRead(noEngine)));
+  await OCR.stopWorker(); Object.assign(OCR.settings, real); OCR.settings.createWorker = null; await OCR.stopWorker();
 
   console.log('registering and detecting');
   const imgMap = { ...imgs, a: imgs.orig }; const srv = http.createServer((q, s) => { const k = q.url.slice(1).split('.')[0]; s.writeHead(200); s.end(imgMap[k]); }).listen(0); await new Promise(r => srv.on('listening', r)); const url = k => `http://127.0.0.1:${srv.address().port}/${k}.png`;

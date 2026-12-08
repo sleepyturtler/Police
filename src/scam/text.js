@@ -47,7 +47,8 @@ function findTextMatch(norm, entries) {
 // `details` is what readDetails() returns (null when OCR did not run); `off` is true when the server switched OCR off.
 function describeRead(details, { off = false } = {}) {
     if (off) return `Text reading is switched off for this server (${cmd('scam config')}), so only the picture is matched.`;
-    if (!details) return 'Text reading did not run (it is off for the whole bot, or failed), so only the picture is matched.';
+    if (!details) return 'Text reading is switched off for the whole bot (SCAM_OCR=off), so only the picture is matched.';
+    if (details.error) return `Text reading failed: ${details.error}. Only the picture is matched. On a slow host the limits can be raised with SCAM_OCR_REGISTER_TIMEOUT_MS and SCAM_OCR_WARMUP_MS.`.slice(0, 1024);
     if (details.tooSmall) return 'The image is too small to read any text from, so only the picture is matched.';
     // The text goes in a code block as plain characters: no formatting, links or mentions inside it can take effect.
     const shown = String(details.raw ?? '').replace(/[\x00-\x08\x0B-\x1F\x7F]/g, ' ').replace(/`/g, "'").trim();

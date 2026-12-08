@@ -4,8 +4,11 @@ const { client } = require('./client');
 const { commandBuilders } = require('./commands/definitions');
 const { activeTimeouts, activeWarnings, configCache, deleteActiveTimeout, getConfig, initDB, pool, purgeGuildData, saveConfig, timeoutKey } = require('./db');
 const { banTimers, pendingUnwarns, scheduleBanExpiry, scheduleWarningRemoval, warningTimers } = require('./warnings');
-const { getGlobalScamHashes, scamHashCache } = require('./scam/store');
+const { getGlobalScamHashes, loadScamHashCache, scamHashCache } = require('./scam/store');
 const { SUPPORT_SERVER_URL } = require('./constants');
+const { logMod } = require('./helpers');
+const { setCommands } = require('./mentions');
+const { sendWelcome } = require('./welcome');
 const { keepAlive } = require('./web/server');
 const { spamTracker } = require('./spam/spam');
 const { crossPostTracker } = require('./spam/crosspost');
@@ -15,8 +18,9 @@ client.once('ready', async () => {
     console.log(`✅ Police bot online as ${client.user.tag}`);
     client.user.setPresence({ activities: [{ name: 'Monitoring the security cameras.', type: ActivityType.Watching }], status: 'online' });
     const commands = commandBuilders.map(c => c.toJSON());
-    client.application.commands.set(commands);
-    console.log('✅ Commands registered');
+    // Registering returns every command with its ID, which is what makes command mentions clickable (see mentions.js).
+    client.application.commands.set(commands).catch(e => { console.error('command registration failed:', e.message); return client.application.commands.fetch(); })
+        .then(set => { const n = setCommands(set); console.log(`✅ Commands registered (${n} command IDs known)`); }).catch(e => console.error('could not read command IDs:', e.message));
     try {
         await initDB();
         const [wRes, cRes] = await Promise.all([pool.query('SELECT key, data FROM warnings'), pool.query('SELECT guild_id, data FROM configs')]);
@@ -32,10 +36,9 @@ client.once('ready', async () => {
         if (expiredTimeouts) console.log(`🧹 Purged ${expiredTimeouts} already-expired tracked timeout(s)`);
         setInterval(() => {
             const cutoff = Date.now();
-            for (const [key, data] of activeTimeouts.entries()) if (data.expiresAt && data.expiresAt <= cutoff) deleteActiveTimeout(data.guildId, data.userId);
+            for (const data of activeTimeouts.values()) if (data.expiresAt && data.expiresAt <= cutoff) deleteActiveTimeout(data.guildId, data.userId);
         }, 10 * 60 * 1000);
-        const shRes = await pool.query('SELECT guild_id, id, hash, label, added_by, added_at FROM scam_hashes ORDER BY id');
-        for (const r of shRes.rows) { const arr = scamHashCache.get(r.guild_id) ?? []; arr.push({ id: r.id, hash: r.hash, label: r.label, addedBy: r.added_by, addedAt: r.added_at }); scamHashCache.set(r.guild_id, arr); }
+        await loadScamHashCache();
         const loadedGlobalHashes = await getGlobalScamHashes();
         console.log(`✅ Loaded scam hashes for ${scamHashCache.size} guild(s), ${loadedGlobalHashes.length} global`);
         const banRes = await pool.query("SELECT guild_id, user_id, data FROM history WHERE data->>'type' = 'ban' AND data->>'expiresAt' IS NOT NULL ORDER BY id DESC");
@@ -66,18 +69,19 @@ client.once('ready', async () => {
 });
 
 client.on('guildCreate', async guild => {
-    const cfg = await getConfig(guild.id); if (!cfg.levels) saveConfig(guild.id, { levels: {} });
-    try {
-        const logs = await guild.fetchAuditLogs({ type: 28, limit: 5 });
-        const entry = logs.entries.find(e => e.target?.id === client.user.id && Date.now() - e.createdTimestamp < 60000);
-        if (guild.systemChannel) guild.systemChannel.send({ embeds: [new EmbedBuilder().setColor('#5865F2').setTitle('👋 Thanks for adding Police Bot!').setDescription(`${entry?.executor?.id ? `<@${entry.executor.id}>, please` : 'An administrator should'} run \`/config access\` to set up command permissions.\n\n**Quick Start:**\n1. \`/config access\` — set the moderator role\n2. \`/config set\` — set up warning levels\n3. \`/warning give\` — start moderating!`).setFooter({ text: 'Use /help to see all commands' })] }).catch(() => {});
-    } catch (e) { console.error('guildCreate error:', e); }
+    const cfg = await getConfig(guild.id); if (!cfg.levels && !cfg.paths) saveConfig(guild.id, { levels: {} });
+    // Who added me, from the audit log. Without the permission the welcome message is still sent, just without a name.
+    let adder = null;
+    try { const logs = await guild.fetchAuditLogs({ type: 28, limit: 5 }); adder = logs.entries.find(e => e.target?.id === client.user.id && Date.now() - e.createdTimestamp < 60000)?.executor ?? null; } catch {}
+    try { await sendWelcome(guild, adder); } catch (e) { console.error('guildCreate error:', e); } // the system channel, then any writable channel, then a DM
 });
 
 client.on('guildMemberAdd', async member => {
     const userWarnings = [...activeWarnings.entries()].filter(([, w]) => w.guildId === member.guild.id && w.userId === member.id);
     if (!userWarnings.length) return;
-    for (const [, w] of userWarnings) { const role = member.guild.roles.cache.get(w.roleId); if (role) await member.roles.add(role).catch(() => {}); }
+    const given = [];
+    for (const [, w] of userWarnings) { const role = member.guild.roles.cache.get(w.roleId); if (role && await member.roles.add(role).then(() => true).catch(() => false)) given.push(role.name); }
+    logMod(member.guild, member.guild.id, new EmbedBuilder().setColor('#ff0000').setTitle('Warning Reinstated').setTimestamp().addFields({ name: 'User', value: `${member} (${member.user.tag})`, inline: true }, { name: 'Roles reapplied', value: given.length ? given.join(', ').slice(0, 1000) : 'None could be applied. Check my permissions and role order.' }, { name: 'Why', value: 'They rejoined while they had active warnings.' }));
     member.send({ embeds: [new EmbedBuilder().setColor('#ff0000').setTitle('⚠️ Warning Reinstated').setDescription(`Your active warning(s) in **${member.guild.name}** have been reapplied because you rejoined.`).addFields({ name: 'Active Warnings', value: userWarnings.map(([, w]) => `Level ${w.level} — ${w.isForever ? 'Permanent' : `expires <t:${Math.floor(w.expiresAt / 1000)}:R>`}`).join('\n') }).setTimestamp()] }).catch(() => {});
 });
 
