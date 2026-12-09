@@ -32,13 +32,27 @@ function pageContext(req) {
 
 const ROUTES = { '/': buildLanding, '/terms': buildTerms, '/privacy': buildPrivacy };
 
+// The server count as JSON, for the shields.io badge (it reads `$.servers`). The last count seen is kept, so the badge still shows a
+// number while the bot reconnects; before the first connection there is none yet and the answer is 503.
+let lastServerCount = null;
+function stats() {
+    const online = client.isReady();
+    if (online) lastServerCount = client.guilds.cache.size;
+    return { servers: lastServerCount, online };
+}
+
 function send(req, res, status, headers, body) {
     res.writeHead(status, headers);
     res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-http.createServer((req, res) => {
-    const pathname = (req.url || '/').split('?')[0];
+const server = http.createServer((req, res) => {
+    // Repeated slashes count as one: the badge's address is built as "<site>/" + "/stats", which arrives as //stats.
+    const pathname = (req.url || '/').split('?')[0].replace(/\/{2,}/g, '/');
+    if (pathname === '/stats') {
+        const s = stats();
+        return send(req, res, s.servers === null ? 503 : 200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' }, JSON.stringify(s));
+    }
     if (pathname === '/health') return send(req, res, 200, { 'Content-Type': 'text/plain' }, 'Police bot is running!');
     const asset = ASSETS[pathname];
     if (asset) return send(req, res, 200, { 'Content-Type': asset.type, 'Cache-Control': 'public, max-age=86400' }, asset.body);
@@ -47,4 +61,4 @@ http.createServer((req, res) => {
     send(req, res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }, render(pageContext(req)));
 }).listen(PORT, () => console.log(`🌐 HTTP server on port ${PORT}`));
 
-module.exports = { keepAlive };
+module.exports = { keepAlive, server, stats };
