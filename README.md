@@ -1,10 +1,12 @@
 <img width="1600" height="654" alt="image" src="https://github.com/user-attachments/assets/a9ecb7e3-d30c-4bdf-92bf-e559589873db" />
+
 <a href="https://tick-1-7omi.onrender.com">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fhttps://police-dc-bot-1.onrender.com/%2Fstats&amp;query=%24.servers&amp;label=IN&amp;suffix=%20servers&amp;color=22c55e&amp;style=for-the-badge&amp;cacheSeconds=3600&amp;v=2" alt="Server count">
 </a>
 <a href="https://top.gg/bot/1486306133424738404">
   <img src="https://img.shields.io/badge/NOW ON%20TOP.GG-FF3366?style=for-the-badge" alt="Top.gg">
 </a>
+
 # Police---DC-Bot
 The ultimate moderation bot for discord.
 # Commands
